@@ -66,6 +66,16 @@ const ReelPlayer = ({ url, type }) => {
     blockquote.style.maxWidth = "100%";
     if (type === "reel") blockquote.style.height = "100%";
 
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "View this post on Instagram";
+    link.style.display = "block";
+    link.style.padding = "12px";
+    link.style.color = "#0095f6";
+    link.style.textDecoration = "underline";
+    blockquote.appendChild(link);
     container.appendChild(blockquote);
 
     let active = true;

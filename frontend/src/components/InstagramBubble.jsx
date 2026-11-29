@@ -1,26 +1,15 @@
 import { useState } from "react";
 import { RotateCw } from "lucide-react";
 import ReelPlayer from "./ReelPlayer";
+import InstagramAudioControl from "./InstagramAudioControl";
 import { axiosInstance } from "../lib/axios";
 
-const getInstagramPostImageUrl = (url) => {
-  const parsedUrl = new URL(url);
-  if (!["instagram.com", "www.instagram.com"].includes(parsedUrl.hostname)) {
-    return null;
-  }
-
-  const shortcode = parsedUrl.pathname.match(/^\/p\/([\w-]+)\/?$/)?.[1];
-
-  if (!shortcode) return null;
-
-  const apiBaseUrl = axiosInstance.defaults.baseURL || "/api";
-  const endpoint = `${apiBaseUrl.replace(/\/+$/, "")}/upload/instagram-post/${encodeURIComponent(shortcode)}`;
-  return new URL(endpoint, window.location.origin).toString();
-};
+const getShortcode = (url) =>
+  url?.match(/instagram\.com\/(?:p|reel|reels)\/([\w-]+)/i)?.[1];
 
 const InstagramBubble = ({ url, type }) => {
   const isReel = type === "reel";
-  const [imageLoadFailed, setImageLoadFailed] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
 
   const handleReplay = () => {
     window.location.reload();
@@ -74,7 +63,9 @@ const InstagramBubble = ({ url, type }) => {
     );
   }
 
-  const imageUrl = getInstagramPostImageUrl(url);
+  // Post: image from our backend proxy + the song player underneath.
+  const shortcode = getShortcode(url);
+  const base = (axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "");
 
   return (
     <div
@@ -86,14 +77,14 @@ const InstagramBubble = ({ url, type }) => {
         margin: "5px 0",
       }}
     >
-      {imageUrl && !imageLoadFailed ? (
+      {shortcode && !imageFailed ? (
         <img
-          src={imageUrl}
+          src={`${base}/upload/instagram-post/${shortcode}`}
           alt="Instagram post"
           loading="lazy"
           decoding="async"
           crossOrigin="use-credentials"
-          onError={() => setImageLoadFailed(true)}
+          onError={() => setImageFailed(true)}
           style={{
             display: "block",
             width: "100%",
@@ -102,15 +93,19 @@ const InstagramBubble = ({ url, type }) => {
           }}
         />
       ) : (
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block rounded-xl border border-base-300 bg-base-100 px-4 py-3 text-sm text-primary underline"
-        >
-          Unable to load the post image. Open it on Instagram.
-        </a>
+        <ReelPlayer url={url} type={type} />
       )}
+
+      <InstagramAudioControl url={url} />
+
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-2 inline-flex rounded-lg border border-base-300 bg-base-100 px-3 py-2 text-sm text-primary underline"
+      >
+        Open on Instagram
+      </a>
     </div>
   );
 };
