@@ -497,8 +497,11 @@ Console      → runtime and React errors
 ```bash
 cd backend
 npm install
+npm run install:yt-dlp
 npm run dev
 ```
+
+Ensure FFmpeg is installed and available on `PATH` for audio extraction (for example, `brew install ffmpeg` on macOS).
 
 ## Frontend
 
@@ -509,6 +512,16 @@ npm run dev
 ```
 
 The frontend and backend addresses should be configured according to the local or deployment environment.
+
+## Instagram Audio on Render
+
+For a Render Node service with `backend` as its root directory, set the build command to:
+
+```bash
+npm install && npm run install:yt-dlp
+```
+
+Keep the start command as `npm start`. The install step selects and downloads the official executable for macOS or Linux into `backend/.bin`; the backend automatically uses it. Render's native runtime includes FFmpeg, which yt-dlp needs for MP3 extraction. Set `YTDLP_PATH` only if you want to use a different executable path.
 
 ---
 

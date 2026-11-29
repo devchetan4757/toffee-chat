@@ -115,7 +115,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_DIR = path.resolve(__dirname, "../../cache/ig-audio");
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
-const YTDLP_PATH = process.env.YTDLP_PATH || "yt-dlp";
+const BUNDLED_YTDLP_PATH = path.resolve(
+  __dirname,
+  `../../.bin/yt-dlp${process.platform === "win32" ? ".exe" : ""}`
+);
+const YTDLP_PATH =
+  process.env.YTDLP_PATH ||
+  (fs.existsSync(BUNDLED_YTDLP_PATH) ? BUNDLED_YTDLP_PATH : "yt-dlp");
 // Netscape-format cookies.txt exported from a logged-in Instagram session.
 const COOKIES_FILE = process.env.IG_COOKIES_FILE || "";
 

@@ -92,8 +92,36 @@ const InstagramBubble = ({ url, type }) => {
             borderRadius: "12px",
           }}
         />
+      ) : shortcode ? (
+        <div
+          style={{
+            width: "100%",
+            aspectRatio: "1.05 / 1",
+            borderRadius: "12px",
+            overflow: "hidden",
+            position: "relative",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              top: "-70px",
+              left: "-2px",
+              width: "calc(100% + 4px)",
+            }}
+          >
+            <ReelPlayer url={url} type={type} />
+          </div>
+        </div>
       ) : (
-        <ReelPlayer url={url} type={type} />
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block rounded-xl border border-base-300 bg-base-100 px-4 py-3 text-sm text-primary underline"
+        >
+          Unable to load the post image. Open it on Instagram.
+        </a>
       )}
 
       <InstagramAudioControl url={url} />

@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Downloaded deployment tools
+backend/.bin/
+
 # Environment variables
 .env
 .env.*
