@@ -16,6 +16,7 @@ const blobToBase64 = (blob) =>
   });
 
 const isStickerImage = (img) => img?.startsWith("data:image/webp");
+const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
 
 const BOX_WIDTH = 350;
 const BOX_HEIGHT = 140;
@@ -62,6 +63,11 @@ const MessageInput = () => {
   const [stickers, setStickers] = useState([]);
   const [stickersLoading, setStickersLoading] = useState(false);
   const stickersFetchedRef = useRef(false);
+
+  useEffect(() => {
+    if (!videoPreview?.startsWith("blob:")) return;
+    return () => URL.revokeObjectURL(videoPreview);
+  }, [videoPreview]);
 
   // force=true bypasses the cache (used after upload/delete). Otherwise
   // stickers are only fetched once per session — opening the picker
@@ -140,16 +146,13 @@ const MessageInput = () => {
       toast.error("Select a valid video");
       return;
     }
-    if (file.size > 50 * 1024 * 1024) {
-      toast.error("Video must be smaller than 50 MB");
+    if (file.size > MAX_VIDEO_SIZE) {
+      toast.error("Video must be 500 MB or smaller");
       return;
     }
 
     setVideoFile(file);
-
-    const reader = new FileReader();
-    reader.onloadend = () => setVideoPreview(reader.result);
-    reader.readAsDataURL(file);
+    setVideoPreview(URL.createObjectURL(file));
   };
 
   // ================= AUDIO =================
@@ -206,10 +209,16 @@ const MessageInput = () => {
         audioUrl = audioRes.data.url;
       }
 
-      if (videoPreview) {
-        const videoRes = await axiosInstance.post("/upload/video", {
-          video: videoPreview,
-        });
+      if (videoFile) {
+        const videoRes = await axiosInstance.post(
+          "/upload/video",
+          videoFile,
+          {
+            headers: {
+              "Content-Type": videoFile.type || "application/octet-stream",
+            },
+          }
+        );
         videoUrl = videoRes.data.url;
       }
 

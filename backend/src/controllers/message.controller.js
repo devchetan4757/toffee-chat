@@ -48,6 +48,36 @@ export const getMessages = async (req, res) => {
  */
 export const searchMessages = async (req, res) => {
   try {
+    const requestedLimit = Number(req.query.limit) || 40;
+    const limit = Math.min(Math.max(requestedLimit, 1), 100);
+
+    if (req.query.type === "image") {
+      const { cursor } = req.query;
+      if (cursor && !mongoose.isValidObjectId(cursor)) {
+        return res.status(400).json({ message: "Invalid search cursor" });
+      }
+
+      const imageQuery = {
+        image: { $exists: true, $nin: [null, ""] },
+      };
+      if (cursor) imageQuery._id = { $lt: cursor };
+
+      const matches = await Message.find(imageQuery)
+        .sort({ _id: -1 })
+        .hint({ _id: 1 })
+        .select("_id text image createdAt")
+        .limit(limit + 1)
+        .lean();
+      const messages = matches.slice(0, limit);
+      const hasMore = matches.length > limit;
+
+      return res.status(200).json({
+        messages,
+        hasMore,
+        nextCursor: hasMore ? messages[messages.length - 1]._id : null,
+      });
+    }
+
     const queryText =
       typeof req.query.q === "string" ? req.query.q.trim() : "";
 
@@ -59,8 +89,6 @@ export const searchMessages = async (req, res) => {
       return res.status(400).json({ message: "Search text is too long" });
     }
 
-    const requestedLimit = Number(req.query.limit) || 40;
-    const limit = Math.min(Math.max(requestedLimit, 1), 100);
     const startsWithWordCharacter = /^[A-Za-z0-9_]/.test(queryText);
     const endsWithWordCharacter = /[A-Za-z0-9_]$/.test(queryText);
     const wordBoundaryPattern =

@@ -191,6 +191,27 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
+  searchImages: async (cursor) => {
+    try {
+      const res = await axiosInstance.get("/messages/search", {
+        params: {
+          type: "image",
+          ...(cursor ? { cursor } : {}),
+          limit: 40,
+        },
+      });
+
+      return res.data;
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message ||
+          error?.response?.data?.error ||
+          "Failed to search photos"
+      );
+      return null;
+    }
+  },
+
   loadMessagesAround: async (id) => {
     if (get().messages.some((message) => message._id === id)) {
       set({ scrollToMessageId: id });

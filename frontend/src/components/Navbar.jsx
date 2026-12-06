@@ -24,6 +24,7 @@ const Navbar = ({ autoPlay, setAutoPlay }) => {
   const {
     onlineUsers = [],
     searchMessages,
+    searchImages,
     loadMessagesAround,
     returnToLatest,
   } = useChatStore();
@@ -61,12 +62,14 @@ const otherOn =
   const searchInputRef = useRef(null);
   const [localAutoPlay, setLocalAutoPlay] = useState(autoPlay);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchMode, setSearchMode] = useState("messages");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
   const [hasMoreSearchResults, setHasMoreSearchResults] = useState(false);
   const [searchCursor, setSearchCursor] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [photoSearchFailed, setPhotoSearchFailed] = useState(false);
 
   useEffect(() => {
     setLocalAutoPlay(autoPlay);
@@ -194,6 +197,57 @@ const otherOn =
     }
   };
 
+  const handleSearchModeChange = async (mode) => {
+    if (mode === searchMode || isSearching) return;
+
+    setSearchMode(mode);
+    setSearchResults([]);
+    setActiveSearchIndex(-1);
+    setHasMoreSearchResults(false);
+    setSearchCursor(null);
+    setPhotoSearchFailed(false);
+
+    if (mode !== "photos") return;
+
+    setIsSearching(true);
+    try {
+      const page = await searchImages();
+      if (!page) {
+        setPhotoSearchFailed(true);
+        return;
+      }
+
+      setSearchResults(page.messages || []);
+      setHasMoreSearchResults(page.hasMore);
+      setSearchCursor(page.nextCursor || null);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const loadMorePhotos = async () => {
+    if (!hasMoreSearchResults || !searchCursor || isSearching) return;
+
+    setIsSearching(true);
+    setPhotoSearchFailed(false);
+    try {
+      const page = await searchImages(searchCursor);
+      if (!page) {
+        setPhotoSearchFailed(true);
+        return;
+      }
+
+      setSearchResults((results) => [
+        ...results,
+        ...(page.messages || []),
+      ]);
+      setHasMoreSearchResults(page.hasMore);
+      setSearchCursor(page.nextCursor || null);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
   const handleSearchInputChange = (event) => {
     const query = event.target.value;
     setSearchQuery(query);
@@ -305,26 +359,30 @@ const otherOn =
                           role="search"
                           aria-label="Search chat messages"
                         >
-                          <input
-                            ref={searchInputRef}
-                            value={searchQuery}
-                            onChange={handleSearchInputChange}
-                            className="input input-sm input-bordered min-w-0 flex-1"
-                            placeholder="Search messages"
-                            maxLength={100}
-                          />
-                          <button
-                            type="submit"
-                            className="btn btn-sm btn-primary"
-                            disabled={isSearching || !searchQuery.trim()}
-                            aria-label="Search"
-                          >
-                            {isSearching ? (
-                              <span className="loading loading-spinner loading-xs" />
-                            ) : (
-                              <Search className="h-4 w-4" />
-                            )}
-                          </button>
+                          {searchMode === "messages" && (
+                            <>
+                              <input
+                                ref={searchInputRef}
+                                value={searchQuery}
+                                onChange={handleSearchInputChange}
+                                className="input input-sm input-bordered min-w-0 flex-1"
+                                placeholder="Search messages"
+                                maxLength={100}
+                              />
+                              <button
+                                type="submit"
+                                className="btn btn-sm btn-primary"
+                                disabled={isSearching || !searchQuery.trim()}
+                                aria-label="Search"
+                              >
+                                {isSearching ? (
+                                  <span className="loading loading-spinner loading-xs" />
+                                ) : (
+                                  <Search className="h-4 w-4" />
+                                )}
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={handleCloseSearch}
@@ -335,7 +393,77 @@ const otherOn =
                           </button>
                         </form>
 
-                        {searchResults.length > 0 && activeSearchIndex >= 0 ? (
+                        <div className="mt-3 flex gap-2 border-b border-base-300 pb-2">
+                          {[
+                            { id: "messages", label: "Messages", Icon: Search },
+                            { id: "photos", label: "Photos", Icon: Image },
+                          ].map(({ id, label, Icon }) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => handleSearchModeChange(id)}
+                              disabled={isSearching}
+                              aria-pressed={searchMode === id}
+                              className={`btn btn-xs ${
+                                searchMode === id ? "btn-primary" : "btn-ghost"
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {searchMode === "photos" ? (
+                          <>
+                            {searchResults.length > 0 && (
+                              <div className="mt-3 grid max-h-72 grid-cols-4 gap-2 overflow-y-auto">
+                                {searchResults.map((result, index) => (
+                                  <button
+                                    key={result._id}
+                                    type="button"
+                                    onClick={() => showSearchResult(index)}
+                                    disabled={isSearching}
+                                    aria-label={`Open photo from ${new Date(result.createdAt).toLocaleDateString()}`}
+                                    className={`overflow-hidden rounded-lg border border-base-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+                                      activeSearchIndex === index
+                                        ? "ring-2 ring-primary"
+                                        : ""
+                                    }`}
+                                  >
+                                    <img
+                                      src={result.image}
+                                      alt=""
+                                      loading="lazy"
+                                      className="aspect-square w-full object-cover"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {hasMoreSearchResults && (
+                              <button
+                                type="button"
+                                onClick={loadMorePhotos}
+                                disabled={isSearching}
+                                className="btn btn-sm btn-ghost mt-2 w-full"
+                              >
+                                {isSearching ? (
+                                  <span className="loading loading-spinner loading-xs" />
+                                ) : (
+                                  "Load more photos"
+                                )}
+                              </button>
+                            )}
+                            {!isSearching && searchResults.length === 0 && (
+                              <p className="mt-3 text-sm opacity-70">
+                                {photoSearchFailed
+                                  ? "Couldn't load photos."
+                                  : "No shared photos yet"}
+                              </p>
+                            )}
+                          </>
+                        ) : searchResults.length > 0 && activeSearchIndex >= 0 ? (
                           <div className="mt-3 flex items-center gap-2">
                             <p className="min-w-0 flex-1 text-sm line-clamp-2 break-words">
                               {searchResults[activeSearchIndex]?.text}
