@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Maximize,
@@ -15,6 +15,27 @@ const formatTime = (seconds = 0) => {
   return `${minutes}:${remainder.toString().padStart(2, "0")}`;
 };
 
+const optimizeVideoUrl = (src) => {
+  if (!src) return src;
+
+  try {
+    const url = new URL(src);
+    if (url.hostname !== "res.cloudinary.com") return src;
+
+    const uploadPath = "/video/upload/";
+    if (!url.pathname.includes(uploadPath)) return src;
+
+    const remainder = url.pathname.split(uploadPath)[1];
+    if (remainder.startsWith("q_auto/") || remainder.startsWith("f_auto/")) {
+      return src;
+    }
+
+    return src.replace(uploadPath, `${uploadPath}q_auto/f_auto/`);
+  } catch {
+    return src;
+  }
+};
+
 const VideoPlayer = ({
   src,
   className = "",
@@ -25,26 +46,90 @@ const VideoPlayer = ({
 }) => {
   const containerRef = useRef(null);
   const videoRef = useRef(null);
+  const [shouldPreload, setShouldPreload] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [videoRatio, setVideoRatio] = useState(null);
   const [videoError, setVideoError] = useState(false);
+  const optimizedSrc = optimizeVideoUrl(src);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    if (typeof IntersectionObserver === "undefined") {
+      setShouldPreload(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldPreload(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px 0px" }
+    );
+
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    video.pause();
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setLoaded(false);
+    setIsBuffering(false);
+    setVideoRatio(null);
+    setVideoError(false);
+    video.load();
+  }, [optimizedSrc]);
 
   const togglePlay = async () => {
     const video = videoRef.current;
     if (!video) return;
 
     if (video.paused) {
+      setShouldPreload(true);
+      setIsBuffering(true);
       try {
         await video.play();
       } catch {
         setPlaying(false);
+        setIsBuffering(false);
+        setVideoError(true);
       }
     } else {
       video.pause();
+    }
+  };
+
+  const retryVideo = async () => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    setVideoError(false);
+    setLoaded(false);
+    setShouldPreload(true);
+    setIsBuffering(true);
+    video.load();
+
+    try {
+      await video.play();
+    } catch {
+      setPlaying(false);
+      setIsBuffering(false);
+      setVideoError(true);
     }
   };
 
@@ -90,17 +175,18 @@ const VideoPlayer = ({
     >
       <video
         ref={videoRef}
-        src={src}
+        src={optimizedSrc}
         autoPlay={autoPlay}
         muted={muted}
         loop={false}
         playsInline
-        preload="metadata"
+        preload={autoPlay ? "auto" : shouldPreload ? "metadata" : "none"}
         className={`h-full w-full ${
           fit === "cover" ? "object-cover" : "object-contain"
         }`}
         onLoadedData={() => {
           setLoaded(true);
+          setIsBuffering(false);
           setVideoError(false);
         }}
         onError={() => {
@@ -115,8 +201,12 @@ const VideoPlayer = ({
             setVideoRatio(`${video.videoWidth} / ${video.videoHeight}`);
           }
         }}
+        onWaiting={() => setIsBuffering(true)}
+        onStalled={() => setIsBuffering(true)}
+        onCanPlay={() => setIsBuffering(false)}
         onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
         onPlay={() => setPlaying(true)}
+        onPlaying={() => setIsBuffering(false)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onClick={togglePlay}
@@ -126,10 +216,20 @@ const VideoPlayer = ({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-base-200/95 px-3 text-center text-base-content/65">
           <AlertTriangle className="h-5 w-5 text-warning" />
           <span className="text-xs font-medium">Video couldn&apos;t be loaded</span>
+          <button
+            type="button"
+            onClick={retryVideo}
+            className="btn btn-xs btn-ghost"
+          >
+            Retry
+          </button>
         </div>
-      ) : !loaded && (
+      ) : (((shouldPreload || autoPlay) && !loaded) || isBuffering) && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="loading loading-spinner loading-md text-white"></span>
+          <div className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-2 text-xs text-white">
+            <span className="loading loading-spinner loading-sm"></span>
+            {isBuffering ? "Buffering..." : "Loading video..."}
+          </div>
         </div>
       )}
 

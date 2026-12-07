@@ -254,7 +254,7 @@ export const useChatStore = create((set, get) => ({
 
   // ---------------- SEND MESSAGE ----------------
 
-  sendMessage: async (data) => {
+  sendMessage: async (data, { clearReplyTo = true } = {}) => {
     try {
       const { role } =
         useAuthStore.getState();
@@ -318,9 +318,11 @@ export const useChatStore = create((set, get) => ({
       /*
        * Existing reply behaviour.
        */
-      set({
-        replyTo: null,
-      });
+      if (clearReplyTo) {
+        set({
+          replyTo: null,
+        });
+      }
     } catch (error) {
       console.error(
         "Failed to send message:",

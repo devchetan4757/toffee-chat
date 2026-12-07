@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { RotateCw } from "lucide-react";
 import ReelPlayer from "./ReelPlayer";
-import InstagramAudioControl from "./InstagramAudioControl";
 import { axiosInstance } from "../lib/axios";
 
 const getShortcode = (url) =>
@@ -63,7 +62,7 @@ const InstagramBubble = ({ url, type }) => {
     );
   }
 
-  // Post: image from our backend proxy + the song player underneath.
+  // Post image from our backend proxy.
   const shortcode = getShortcode(url);
   const base = (axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "");
 
@@ -123,8 +122,6 @@ const InstagramBubble = ({ url, type }) => {
           Unable to load the post image. Open it on Instagram.
         </a>
       )}
-
-      <InstagramAudioControl url={url} />
 
       <a
         href={url}

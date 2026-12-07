@@ -49,6 +49,7 @@ const MessageInput = () => {
   const [imageFile, setImageFile] = useState(null);
   const [videoPreview, setVideoPreview] = useState(null);
   const [videoFile, setVideoFile] = useState(null);
+  const [videoUploads, setVideoUploads] = useState([]);
   const [audioBlob, setAudioBlob] = useState(null);
   const [isRecording, setIsRecording] = useState(false);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
@@ -189,10 +190,125 @@ const MessageInput = () => {
     e.preventDefault();
     if (!text.trim() && !imagePreview && !videoPreview && !audioBlob) return;
 
+    if (videoFile) {
+      const uploadId = crypto.randomUUID();
+      const messageText = text.trim();
+      const selectedReply = replyTo
+        ? {
+            _id: replyTo._id,
+            text: replyTo.text || null,
+            image: replyTo.image || null,
+            audio: replyTo.audio || null,
+            video: replyTo.video || null,
+            stickers: replyTo.stickers || null,
+          }
+        : null;
+      const effectToSend = selectedEffect;
+      const selectedVideo = videoFile;
+      const selectedImage = imagePreview;
+      const selectedAudio = audioBlob;
+
+      setVideoUploads((uploads) => [
+        ...uploads,
+        { id: uploadId, progress: 0, phase: "uploading" },
+      ]);
+      setText("");
+      setImagePreview(null);
+      setImageFile(null);
+      setVideoPreview(null);
+      setVideoFile(null);
+      setAudioBlob(null);
+      clearReplyTo();
+      setSelectedEffect(null);
+      setShowEffectPicker(false);
+
+      const uploadAndSend = async () => {
+        try {
+          let imageUrl = null;
+          let audioUrl = null;
+
+          if (selectedImage && !isStickerImage(selectedImage)) {
+            const imageResult = await axiosInstance.post("/upload/image", {
+              image: selectedImage,
+            });
+            imageUrl = imageResult.data.url;
+          }
+
+          if (selectedAudio) {
+            const audio = await blobToBase64(selectedAudio);
+            const audioResult = await axiosInstance.post("/upload/audio", {
+              audio,
+            });
+            audioUrl = audioResult.data.url;
+          }
+
+          const videoResult = await axiosInstance.post(
+            "/upload/video",
+            selectedVideo,
+            {
+              headers: {
+                "Content-Type":
+                  selectedVideo.type || "application/octet-stream",
+              },
+              onUploadProgress: (event) => {
+                const total = event.total || selectedVideo.size;
+                if (!total) return;
+                const progress = Math.min(
+                  99,
+                  Math.floor((event.loaded / total) * 100)
+                );
+                setVideoUploads((uploads) =>
+                  uploads.map((upload) =>
+                    upload.id === uploadId
+                      ? { ...upload, progress }
+                      : upload
+                  )
+                );
+              },
+            }
+          );
+
+          setVideoUploads((uploads) =>
+            uploads.map((upload) =>
+              upload.id === uploadId
+                ? { ...upload, progress: 100, phase: "sending" }
+                : upload
+            )
+          );
+
+          await sendMessage(
+            {
+              text: messageText,
+              image: imageUrl,
+              video: videoResult.data.url,
+              stickers: [],
+              audio: audioUrl,
+              effect: effectToSend,
+              replyTo: selectedReply,
+            },
+            { clearReplyTo: false }
+          );
+        } catch (error) {
+          console.error("Failed to upload video message:", error);
+          toast.error(
+            error?.response?.data?.message ||
+              "Failed to upload video message"
+          );
+        } finally {
+          setVideoUploads((uploads) =>
+            uploads.filter((upload) => upload.id !== uploadId)
+          );
+        }
+      };
+
+      void uploadAndSend();
+      requestAnimationFrame(() => textareaRef.current?.focus());
+      return;
+    }
+
     try {
       let imageUrl = null;
       let audioUrl = null;
-      let videoUrl = null;
 
       if (imagePreview && !isStickerImage(imagePreview)) {
         const imgRes = await axiosInstance.post("/upload/image", {
@@ -209,24 +325,9 @@ const MessageInput = () => {
         audioUrl = audioRes.data.url;
       }
 
-      if (videoFile) {
-        const videoRes = await axiosInstance.post(
-          "/upload/video",
-          videoFile,
-          {
-            headers: {
-              "Content-Type": videoFile.type || "application/octet-stream",
-            },
-          }
-        );
-        videoUrl = videoRes.data.url;
-      }
-
       setText("");
       setImagePreview(null);
       setImageFile(null);
-      setVideoPreview(null);
-      setVideoFile(null);
       setAudioBlob(null);
       clearReplyTo();
 
@@ -237,7 +338,7 @@ const MessageInput = () => {
       await sendMessage({
         text: text.trim(),
         image: imageUrl || null,
-        video: videoUrl,
+        video: null,
         stickers: [],
         audio: audioUrl,
         effect: effectToSend,
@@ -663,6 +764,28 @@ const MessageInput = () => {
             </button>
           </div>
         )}
+
+        {videoUploads.map((upload) => (
+          <div
+            key={upload.id}
+            className="mb-1 rounded-xl border border-base-300 bg-base-100 px-3 py-2"
+          >
+            <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+              <span>
+                {upload.phase === "sending"
+                  ? "Sending video message..."
+                  : "Uploading video..."}
+              </span>
+              <span className="tabular-nums">{upload.progress}%</span>
+            </div>
+            <progress
+              className="progress progress-primary h-2 w-full"
+              value={upload.progress}
+              max="100"
+              aria-label="Video upload progress"
+            />
+          </div>
+        ))}
 
         {/* ================= FORM ================= */}
         <form
