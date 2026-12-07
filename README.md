@@ -44,7 +44,7 @@ The frontend handles the interface and client state, while the backend handles a
 - Cookie Parser
 
 ### External Services
-- Cloudinary for media storage and Cloudflare R2 for large videos
+- Cloudinary for media storage and Backblaze B2 for large videos
 - MongoDB hosting/database service
 
 ---
@@ -297,7 +297,7 @@ React component
 Image / media element
 ```
 
-Cloudinary is used for cloud-hosted media, with Cloudflare R2 handling large videos so assets do not need to be stored directly inside the application source.
+Cloudinary is used for cloud-hosted media, with Backblaze B2 handling large videos so assets do not need to be stored directly inside the application source.
 
 ---
 
@@ -512,21 +512,22 @@ The frontend and backend addresses should be configured according to the local o
 
 ## Large Video Storage
 
-Videos up to 100 MiB continue to use Cloudinary. Larger videos (up to 500 MiB) use multipart uploads to a private Cloudflare R2 bucket and are delivered with short-lived signed URLs. The app enforces a 9 GB storage cap for these videos and reclaims storage when an unused video message is deleted.
+Videos up to 100 MiB continue to use Cloudinary. Larger videos (up to 500 MiB) use multipart uploads to a private Backblaze B2 bucket and are delivered with short-lived signed URLs. The app enforces a 9 GB storage cap for these videos and reclaims storage when an unused video message is deleted.
 
-Create a dedicated R2 bucket and an API token with read/write access to it.
-Configure these variables in the backend environment:
+Create a private B2 bucket. In **B2 Cloud Storage → Application Keys**, create an application key restricted to that bucket, with **Read and Write** access and the `large-videos-` file-name prefix. Enable **Allow List All Bucket Names** if prompted for S3-compatible SDK support. Do not use the master application key.
+
+Copy the bucket's S3 endpoint and the generated application key ID/key into the backend environment. If the console shows only a hostname, the app adds `https://` automatically:
 
 ```text
-R2_ACCOUNT_ID
-R2_ACCESS_KEY_ID
-R2_SECRET_ACCESS_KEY
-R2_BUCKET_NAME
+B2_ENDPOINT=https://s3.<region>.backblazeb2.com
+B2_APPLICATION_KEY_ID
+B2_APPLICATION_KEY
+B2_BUCKET_NAME
 ```
 
-Keep the R2 bucket private and do not commit these credentials. The app-level
-cap does not include usage from other buckets or R2 request quotas, so monitor
-the Cloudflare account's usage and billing.
+Use the exact endpoint shown in the bucket details; the SDK derives its signing region from that endpoint. Backblaze's signup does not require a credit card. The free allowance includes 10 GB of storage and egress up to 3× average monthly stored data; usage beyond free allowances is billed. The app's 9 GB cap only counts this app's video objects, so include other account usage when monitoring the free allowance.
+
+Keep the bucket private and do not commit application keys.
 
 ---
 

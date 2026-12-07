@@ -56,8 +56,8 @@ const VideoPlayer = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [videoRatio, setVideoRatio] = useState(null);
   const [videoError, setVideoError] = useState(false);
-  const videoSrc = src?.startsWith("r2://")
-    ? `${(axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "")}/upload/video/r2/${encodeURIComponent(
+  const videoSrc = src?.startsWith("b2://")
+    ? `${(axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "")}/upload/video/b2/${encodeURIComponent(
         src.slice(5)
       )}`
     : optimizeVideoUrl(src);

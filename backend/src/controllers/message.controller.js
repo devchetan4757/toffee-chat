@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import sanitizeHtml from "sanitize-html";
 import { io } from "../lib/socket.js";
 import cloudinary from "../lib/cloudinary.js";
-import { deleteR2VideoAsset } from "../lib/r2.js";
+import { deleteB2VideoAsset } from "../lib/b2.js";
 
 const escapeRegExp = (value) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -547,12 +547,12 @@ export const deleteMessage = async (
 
     await message.deleteOne();
 
-    const r2Videos = [
+    const b2Videos = [
       message.video,
       message.replyTo?.video,
-    ].filter((video) => video?.startsWith("r2://"));
+    ].filter((video) => video?.startsWith("b2://"));
 
-    for (const video of new Set(r2Videos)) {
+    for (const video of new Set(b2Videos)) {
       try {
         const stillReferenced = await Message.exists({
           _id: { $ne: message._id },
@@ -560,10 +560,10 @@ export const deleteMessage = async (
         });
 
         if (!stillReferenced) {
-          await deleteR2VideoAsset(video);
+          await deleteB2VideoAsset(video);
         }
       } catch (error) {
-        console.error("Failed to delete unused R2 video:", error.message);
+        console.error("Failed to delete unused B2 video:", error.message);
       }
     }
 

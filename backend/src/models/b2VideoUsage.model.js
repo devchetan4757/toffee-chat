@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-const r2VideoUsageSchema = new mongoose.Schema(
+const b2VideoUsageSchema = new mongoose.Schema(
   {
     _id: {
       type: String,
@@ -15,8 +15,8 @@ const r2VideoUsageSchema = new mongoose.Schema(
   { versionKey: false }
 );
 
-const R2VideoUsage =
-  mongoose.models.R2VideoUsage ||
-  mongoose.model("R2VideoUsage", r2VideoUsageSchema);
+const B2VideoUsage =
+  mongoose.models.B2VideoUsage ||
+  mongoose.model("B2VideoUsage", b2VideoUsageSchema);
 
-export default R2VideoUsage;
+export default B2VideoUsage;

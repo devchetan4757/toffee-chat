@@ -1,7 +1,7 @@
 import express from "express";
 import { protect } from "../middleware/auth.middleware.js";
 import {
-  getR2VideoRedirect,
+  getB2VideoRedirect,
   uploadImage,
   uploadAudio,
   uploadVideo,
@@ -14,7 +14,7 @@ const router = express.Router();
 // normal media
 router.post("/image", uploadImage);
 router.post("/audio", uploadAudio);
-router.get("/video/r2/:key", getR2VideoRedirect);
+router.get("/video/b2/:key", getB2VideoRedirect);
 router.post("/video", protect, uploadVideo);
 router.get("/instagram-post/:shortcode", protect, getInstagramPostImage);
 

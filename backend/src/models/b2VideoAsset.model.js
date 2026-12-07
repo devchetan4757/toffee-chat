@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-const r2VideoAssetSchema = new mongoose.Schema(
+const b2VideoAssetSchema = new mongoose.Schema(
   {
     key: {
       type: String,
@@ -21,8 +21,8 @@ const r2VideoAssetSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-const R2VideoAsset =
-  mongoose.models.R2VideoAsset ||
-  mongoose.model("R2VideoAsset", r2VideoAssetSchema);
+const B2VideoAsset =
+  mongoose.models.B2VideoAsset ||
+  mongoose.model("B2VideoAsset", b2VideoAssetSchema);
 
-export default R2VideoAsset;
+export default B2VideoAsset;

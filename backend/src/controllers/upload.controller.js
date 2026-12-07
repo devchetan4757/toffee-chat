@@ -3,20 +3,20 @@ import { PassThrough, Transform, pipeline } from "node:stream";
 import { Upload } from "@aws-sdk/lib-storage";
 import cloudinary from "../lib/cloudinary.js";
 import {
-  R2_VIDEO_KEY_PREFIX,
-  deleteR2VideoAsset,
-  getR2BucketName,
-  getR2Client,
-  getR2VideoUrl,
-  markR2VideoReady,
-  releaseR2VideoStorage,
-  reserveR2VideoStorage,
-} from "../lib/r2.js";
+  B2_VIDEO_KEY_PREFIX,
+  deleteB2VideoAsset,
+  getB2BucketName,
+  getB2Client,
+  getB2VideoUrl,
+  markB2VideoReady,
+  releaseB2VideoStorage,
+  reserveB2VideoStorage,
+} from "../lib/b2.js";
 
 const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
 const CLOUDINARY_MAX_VIDEO_SIZE = 100 * 1024 * 1024;
 const VIDEO_UPLOAD_CHUNK_SIZE = 20 * 1024 * 1024;
-const R2_UPLOAD_PART_SIZE = 16 * 1024 * 1024;
+const B2_UPLOAD_PART_SIZE = 16 * 1024 * 1024;
 
 const uploadError = (message, statusCode) => {
   const error = new Error(message);
@@ -68,8 +68,8 @@ const createVideoSizeLimit = (expectedSize) => {
   };
 };
 
-const uploadLargeVideoToR2 = async (req, res, contentLength) => {
-  const key = `${R2_VIDEO_KEY_PREFIX}${randomUUID()}`;
+const uploadLargeVideoToB2 = async (req, res, contentLength) => {
+  const key = `${B2_VIDEO_KEY_PREFIX}${randomUUID()}`;
   let reserved = false;
   let uploadCompleted = false;
   let upload;
@@ -79,9 +79,9 @@ const uploadLargeVideoToR2 = async (req, res, contentLength) => {
   let uploadPromise;
 
   try {
-    const client = getR2Client();
-    const bucket = getR2BucketName();
-    reserved = await reserveR2VideoStorage(key, contentLength);
+    const client = getB2Client();
+    const bucket = getB2BucketName();
+    reserved = await reserveB2VideoStorage(key, contentLength);
 
     if (!reserved) {
       return res.status(507).json({
@@ -100,7 +100,7 @@ const uploadLargeVideoToR2 = async (req, res, contentLength) => {
         Body: bodyStream,
         ContentType: req.get("content-type") || "application/octet-stream",
       },
-      partSize: R2_UPLOAD_PART_SIZE,
+      partSize: B2_UPLOAD_PART_SIZE,
       queueSize: 2,
       leavePartsOnError: false,
     });
@@ -115,9 +115,9 @@ const uploadLargeVideoToR2 = async (req, res, contentLength) => {
 
     await Promise.all([pipelinePromise, uploadPromise]);
     uploadCompleted = true;
-    await markR2VideoReady(key);
+    await markB2VideoReady(key);
 
-    return res.status(200).json({ url: `r2://${key}` });
+    return res.status(200).json({ url: `b2://${key}` });
   } catch (error) {
     const reportedError = sizeLimit?.getValidationError() || error;
     let safeToReleaseReservation = !upload;
@@ -127,7 +127,7 @@ const uploadLargeVideoToR2 = async (req, res, contentLength) => {
         await upload.abort();
         safeToReleaseReservation = true;
       } catch (abortError) {
-        console.error("Failed to abort incomplete R2 video upload:", abortError.message);
+        console.error("Failed to abort incomplete B2 video upload:", abortError.message);
       }
     }
 
@@ -138,31 +138,37 @@ const uploadLargeVideoToR2 = async (req, res, contentLength) => {
 
     if (uploadCompleted) {
       try {
-        await deleteR2VideoAsset(`r2://${key}`);
+        await deleteB2VideoAsset(`b2://${key}`);
         reserved = false;
       } catch (cleanupError) {
-        console.error("Failed to clean up completed R2 video upload:", cleanupError.message);
+        console.error("Failed to clean up completed B2 video upload:", cleanupError.message);
       }
     } else if (reserved && safeToReleaseReservation) {
       try {
-        await releaseR2VideoStorage(key);
+        await releaseB2VideoStorage(key);
         reserved = false;
       } catch (cleanupError) {
-        console.error("Failed to release R2 video storage reservation:", cleanupError.message);
+        console.error("Failed to release B2 video storage reservation:", cleanupError.message);
       }
     }
 
-    console.error("R2 video upload error:", reportedError.message);
+    console.error("B2 video upload error:", reportedError.message);
     if (res.destroyed || res.headersSent) return;
 
-    const statusCode =
-      reportedError.statusCode === 400 ||
-      reportedError.statusCode === 413 ||
-      reportedError.statusCode === 503
+    const isTlsHandshakeError =
+      reportedError.code === "EPROTO" ||
+      reportedError.cause?.code === "EPROTO" ||
+      /SSL routines:.*handshake failure/i.test(reportedError.message);
+    const statusCode = isTlsHandshakeError
+      ? 503
+      : reportedError.statusCode === 400 ||
+          reportedError.statusCode === 413 ||
+          reportedError.statusCode === 503
         ? reportedError.statusCode
         : 502;
-    const message =
-      statusCode === 413
+    const message = isTlsHandshakeError
+      ? "Secure connection to Backblaze B2 failed. Check B2_ENDPOINT against the S3 endpoint shown in the bucket details."
+      : statusCode === 413
         ? "Video must be 500 MB or smaller"
         : statusCode === 400 || statusCode === 503
           ? reportedError.message
@@ -262,7 +268,7 @@ export const uploadVideo = async (req, res) => {
   req.setTimeout(15 * 60 * 1000);
 
   if (contentLength > CLOUDINARY_MAX_VIDEO_SIZE) {
-    return uploadLargeVideoToR2(req, res, contentLength);
+    return uploadLargeVideoToB2(req, res, contentLength);
   }
 
   let responseSent = false;
@@ -317,9 +323,9 @@ export const uploadVideo = async (req, res) => {
   }
 };
 
-export const getR2VideoRedirect = async (req, res) => {
+export const getB2VideoRedirect = async (req, res) => {
   try {
-    const url = await getR2VideoUrl(req.params.key);
+    const url = await getB2VideoUrl(req.params.key);
     if (!url) {
       return res.status(404).json({ message: "Video not found" });
     }
@@ -327,7 +333,7 @@ export const getR2VideoRedirect = async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     return res.redirect(302, url);
   } catch (error) {
-    console.error("R2 video URL error:", error.message);
+    console.error("B2 video URL error:", error.message);
     return res.status(error.statusCode || 502).json({
       message: "Unable to access large video",
     });
