@@ -1,6 +1,11 @@
 import express from "express";
 import { protect } from "../middleware/auth.middleware.js";
-import { uploadImage, uploadAudio, uploadVideo } from "../controllers/upload.controller.js";
+import {
+  getR2VideoRedirect,
+  uploadImage,
+  uploadAudio,
+  uploadVideo,
+} from "../controllers/upload.controller.js";
 import { uploadSticker, getStickers, deleteSticker, } from "../controllers/sticker.controller.js";
 import { getInstagramPostImage } from "../controllers/instagram.controller.js";
 
@@ -9,7 +14,8 @@ const router = express.Router();
 // normal media
 router.post("/image", uploadImage);
 router.post("/audio", uploadAudio);
-router.post("/video", uploadVideo);
+router.get("/video/r2/:key", getR2VideoRedirect);
+router.post("/video", protect, uploadVideo);
 router.get("/instagram-post/:shortcode", protect, getInstagramPostImage);
 
 // stickers

@@ -7,6 +7,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { axiosInstance } from "../lib/axios";
 
 const formatTime = (seconds = 0) => {
   if (!Number.isFinite(seconds)) return "0:00";
@@ -55,7 +56,11 @@ const VideoPlayer = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [videoRatio, setVideoRatio] = useState(null);
   const [videoError, setVideoError] = useState(false);
-  const optimizedSrc = optimizeVideoUrl(src);
+  const videoSrc = src?.startsWith("r2://")
+    ? `${(axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "")}/upload/video/r2/${encodeURIComponent(
+        src.slice(5)
+      )}`
+    : optimizeVideoUrl(src);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -93,7 +98,7 @@ const VideoPlayer = ({
     setVideoRatio(null);
     setVideoError(false);
     video.load();
-  }, [optimizedSrc]);
+  }, [videoSrc]);
 
   const togglePlay = async () => {
     const video = videoRef.current;
@@ -175,7 +180,7 @@ const VideoPlayer = ({
     >
       <video
         ref={videoRef}
-        src={optimizedSrc}
+        src={videoSrc}
         autoPlay={autoPlay}
         muted={muted}
         loop={false}

@@ -44,7 +44,7 @@ The frontend handles the interface and client state, while the backend handles a
 - Cookie Parser
 
 ### External Services
-- Cloudinary for media storage
+- Cloudinary for media storage and Cloudflare R2 for large videos
 - MongoDB hosting/database service
 
 ---
@@ -297,7 +297,7 @@ React component
 Image / media element
 ```
 
-Cloudinary is used for cloud-hosted media so large assets do not need to be stored directly inside the application source.
+Cloudinary is used for cloud-hosted media, with Cloudflare R2 handling large videos so assets do not need to be stored directly inside the application source.
 
 ---
 
@@ -509,6 +509,24 @@ npm run dev
 ```
 
 The frontend and backend addresses should be configured according to the local or deployment environment.
+
+## Large Video Storage
+
+Videos up to 100 MiB continue to use Cloudinary. Larger videos (up to 500 MiB) use multipart uploads to a private Cloudflare R2 bucket and are delivered with short-lived signed URLs. The app enforces a 9 GB storage cap for these videos and reclaims storage when an unused video message is deleted.
+
+Create a dedicated R2 bucket and an API token with read/write access to it.
+Configure these variables in the backend environment:
+
+```text
+R2_ACCOUNT_ID
+R2_ACCESS_KEY_ID
+R2_SECRET_ACCESS_KEY
+R2_BUCKET_NAME
+```
+
+Keep the R2 bucket private and do not commit these credentials. The app-level
+cap does not include usage from other buckets or R2 request quotas, so monitor
+the Cloudflare account's usage and billing.
 
 ---
 

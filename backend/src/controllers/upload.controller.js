@@ -1,8 +1,176 @@
-import { Transform, pipeline } from "node:stream";
+import { randomUUID } from "node:crypto";
+import { PassThrough, Transform, pipeline } from "node:stream";
+import { Upload } from "@aws-sdk/lib-storage";
 import cloudinary from "../lib/cloudinary.js";
+import {
+  R2_VIDEO_KEY_PREFIX,
+  deleteR2VideoAsset,
+  getR2BucketName,
+  getR2Client,
+  getR2VideoUrl,
+  markR2VideoReady,
+  releaseR2VideoStorage,
+  reserveR2VideoStorage,
+} from "../lib/r2.js";
 
 const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
+const CLOUDINARY_MAX_VIDEO_SIZE = 100 * 1024 * 1024;
 const VIDEO_UPLOAD_CHUNK_SIZE = 20 * 1024 * 1024;
+const R2_UPLOAD_PART_SIZE = 16 * 1024 * 1024;
+
+const uploadError = (message, statusCode) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+};
+
+const createVideoSizeLimit = (expectedSize) => {
+  let bytesReceived = 0;
+  let validationError = null;
+  const fail = (message, statusCode, callback) => {
+    validationError = uploadError(message, statusCode);
+    callback(validationError);
+  };
+
+  const stream = new Transform({
+    transform(chunk, encoding, callback) {
+      bytesReceived += chunk.length;
+      if (bytesReceived > MAX_VIDEO_SIZE) {
+        fail("Video must be 500 MB or smaller", 413, callback);
+        return;
+      }
+
+      if (bytesReceived > expectedSize) {
+        fail("Video size does not match Content-Length", 400, callback);
+        return;
+      }
+
+      callback(null, chunk);
+    },
+    flush(callback) {
+      if (bytesReceived === 0) {
+        fail("No video provided", 400, callback);
+        return;
+      }
+
+      if (bytesReceived !== expectedSize) {
+        fail("Video upload was incomplete", 400, callback);
+        return;
+      }
+
+      callback();
+    },
+  });
+
+  return {
+    stream,
+    getValidationError: () => validationError,
+  };
+};
+
+const uploadLargeVideoToR2 = async (req, res, contentLength) => {
+  const key = `${R2_VIDEO_KEY_PREFIX}${randomUUID()}`;
+  let reserved = false;
+  let uploadCompleted = false;
+  let upload;
+  let sizeLimit;
+  let bodyStream;
+  let pipelinePromise;
+  let uploadPromise;
+
+  try {
+    const client = getR2Client();
+    const bucket = getR2BucketName();
+    reserved = await reserveR2VideoStorage(key, contentLength);
+
+    if (!reserved) {
+      return res.status(507).json({
+        message:
+          "The 9 GB large-video storage cap has been reached. Delete unused large videos to upload more.",
+      });
+    }
+
+    sizeLimit = createVideoSizeLimit(contentLength);
+    bodyStream = new PassThrough();
+    upload = new Upload({
+      client,
+      params: {
+        Bucket: bucket,
+        Key: key,
+        Body: bodyStream,
+        ContentType: req.get("content-type") || "application/octet-stream",
+      },
+      partSize: R2_UPLOAD_PART_SIZE,
+      queueSize: 2,
+      leavePartsOnError: false,
+    });
+
+    pipelinePromise = new Promise((resolve, reject) => {
+      pipeline(req, sizeLimit.stream, bodyStream, (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    uploadPromise = upload.done();
+
+    await Promise.all([pipelinePromise, uploadPromise]);
+    uploadCompleted = true;
+    await markR2VideoReady(key);
+
+    return res.status(200).json({ url: `r2://${key}` });
+  } catch (error) {
+    const reportedError = sizeLimit?.getValidationError() || error;
+    let safeToReleaseReservation = !upload;
+
+    if (upload && !uploadCompleted) {
+      try {
+        await upload.abort();
+        safeToReleaseReservation = true;
+      } catch (abortError) {
+        console.error("Failed to abort incomplete R2 video upload:", abortError.message);
+      }
+    }
+
+    if (bodyStream && !bodyStream.destroyed) bodyStream.destroy();
+    if (pipelinePromise || uploadPromise) {
+      await Promise.allSettled([pipelinePromise, uploadPromise].filter(Boolean));
+    }
+
+    if (uploadCompleted) {
+      try {
+        await deleteR2VideoAsset(`r2://${key}`);
+        reserved = false;
+      } catch (cleanupError) {
+        console.error("Failed to clean up completed R2 video upload:", cleanupError.message);
+      }
+    } else if (reserved && safeToReleaseReservation) {
+      try {
+        await releaseR2VideoStorage(key);
+        reserved = false;
+      } catch (cleanupError) {
+        console.error("Failed to release R2 video storage reservation:", cleanupError.message);
+      }
+    }
+
+    console.error("R2 video upload error:", reportedError.message);
+    if (res.destroyed || res.headersSent) return;
+
+    const statusCode =
+      reportedError.statusCode === 400 ||
+      reportedError.statusCode === 413 ||
+      reportedError.statusCode === 503
+        ? reportedError.statusCode
+        : 502;
+    const message =
+      statusCode === 413
+        ? "Video must be 500 MB or smaller"
+        : statusCode === 400 || statusCode === 503
+          ? reportedError.message
+          : "Large video storage failed";
+
+    return res.status(statusCode).json({ message });
+  }
+};
 
 /**
  * IMAGE UPLOAD
@@ -79,57 +247,46 @@ export const uploadVideo = async (req, res) => {
   }
 
   const contentLength = Number(req.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > MAX_VIDEO_SIZE) {
+  if (!Number.isSafeInteger(contentLength) || contentLength <= 0) {
+    return res.status(411).json({
+      message: "Content-Length is required for video uploads",
+    });
+  }
+
+  if (contentLength > MAX_VIDEO_SIZE) {
     return res.status(413).json({
       message: "Video must be 500 MB or smaller",
     });
   }
 
-  if (contentLength === 0) {
-    return res.status(400).json({ message: "No video provided" });
-  }
-
   req.setTimeout(15 * 60 * 1000);
 
-  let bytesReceived = 0;
+  if (contentLength > CLOUDINARY_MAX_VIDEO_SIZE) {
+    return uploadLargeVideoToR2(req, res, contentLength);
+  }
+
   let responseSent = false;
-  const sizeLimit = new Transform({
-    transform(chunk, encoding, callback) {
-      bytesReceived += chunk.length;
-      if (bytesReceived > MAX_VIDEO_SIZE) {
-        const error = new Error("Video must be 500 MB or smaller");
-        error.statusCode = 413;
-        callback(error);
-        return;
-      }
-
-      callback(null, chunk);
-    },
-    flush(callback) {
-      if (bytesReceived === 0) {
-        const error = new Error("No video provided");
-        error.statusCode = 400;
-        callback(error);
-        return;
-      }
-
-      callback();
-    },
-  });
+  const sizeLimit = createVideoSizeLimit(contentLength);
 
   const handleUploadError = (error) => {
     if (responseSent) return;
     responseSent = true;
 
-    console.error("uploadVideo error:", error);
+    const reportedError = sizeLimit.getValidationError() || error;
+    console.error("uploadVideo error:", reportedError.message);
     if (res.destroyed || res.headersSent) return;
 
-    const status = error.statusCode === 413 ? 413 : 500;
+    const status =
+      reportedError.statusCode === 400 || reportedError.statusCode === 413
+        ? reportedError.statusCode
+        : 500;
     res.status(status).json({
       message:
         status === 413
           ? "Video must be 500 MB or smaller"
-          : "Video upload failed",
+          : status === 400
+            ? reportedError.message
+            : "Video upload failed",
     });
   };
 
@@ -152,10 +309,27 @@ export const uploadVideo = async (req, res) => {
       }
     );
 
-    pipeline(req, sizeLimit, uploadStream, (error) => {
+    pipeline(req, sizeLimit.stream, uploadStream, (error) => {
       if (error) handleUploadError(error);
     });
   } catch (error) {
     handleUploadError(error);
+  }
+};
+
+export const getR2VideoRedirect = async (req, res) => {
+  try {
+    const url = await getR2VideoUrl(req.params.key);
+    if (!url) {
+      return res.status(404).json({ message: "Video not found" });
+    }
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(302, url);
+  } catch (error) {
+    console.error("R2 video URL error:", error.message);
+    return res.status(error.statusCode || 502).json({
+      message: "Unable to access large video",
+    });
   }
 };
