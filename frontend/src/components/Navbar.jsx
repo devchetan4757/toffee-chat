@@ -125,6 +125,7 @@ const otherOn =
     const result = results[index];
     if (!result) return;
 
+    searchInputRef.current?.blur();
     setIsSearching(true);
     try {
       if (await loadMessagesAround(result._id)) {

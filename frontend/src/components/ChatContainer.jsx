@@ -332,7 +332,7 @@ const ChatContainer = () => {
 
       <div
         ref={chatRef}
-        className="relative flex-1 space-y-4 overflow-y-auto bg-base-200/30 p-4 sm:p-6"
+        className="relative min-h-0 flex-1 space-y-4 overflow-y-auto bg-base-200/30 p-4 sm:p-6"
         style={
           appliedWallpaperUrl
             ? {
