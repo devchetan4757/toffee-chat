@@ -52,7 +52,12 @@ export const extractInstagramImageUrls = (html) => {
     addCandidate(getAttribute(tag, "content"), candidates);
   }
 
-  for (const field of ["display_url", "thumbnail_src", "image_url"]) {
+  for (const field of [
+    "thumbnail_url",
+    "display_url",
+    "thumbnail_src",
+    "image_url",
+  ]) {
     const matches = text.matchAll(
       new RegExp(`"${field}"\\s*:\\s*"(https:[^"]+)"`, "g")
     );
@@ -90,6 +95,23 @@ const getImageUrlsFromInstagram = async (shortcode, type) => {
       Referer: "https://www.instagram.com/",
     },
   };
+
+  const oEmbedUrl = new URL("https://www.instagram.com/api/v1/oembed/");
+  oEmbedUrl.searchParams.set("url", postUrl);
+  try {
+    const { data } = await axios.get(oEmbedUrl.toString(), {
+      ...requestOptions,
+      responseType: "json",
+      headers: {
+        ...requestOptions.headers,
+        Accept: "application/json,text/plain,*/*",
+      },
+    });
+    const imageUrls = extractInstagramImageUrls(JSON.stringify(data));
+    if (imageUrls.length) return imageUrls;
+  } catch (error) {
+    console.warn("Instagram oEmbed preview lookup failed:", error.message);
+  }
 
   let postPageError;
   try {

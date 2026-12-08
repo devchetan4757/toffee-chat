@@ -34,3 +34,13 @@ test("extracts the preview image from a canonical post page's Open Graph metadat
     imageUrl.replace(/&amp;/g, "&"),
   ]);
 });
+
+test("extracts Instagram's oEmbed thumbnail URL", () => {
+  const thumbnailUrl =
+    "https://instagram.fbom49-1.fna.fbcdn.net/photo.jpg?width=640";
+
+  assert.deepEqual(
+    extractInstagramImageUrls(JSON.stringify({ thumbnail_url: thumbnailUrl })),
+    [thumbnailUrl]
+  );
+});
