@@ -512,7 +512,7 @@ The frontend and backend addresses should be configured according to the local o
 
 ## Large Video Storage
 
-Videos up to 100 MiB continue to use Cloudinary. Larger videos (up to 500 MiB) use multipart uploads to a private Backblaze B2 bucket and are delivered with short-lived signed URLs. The app enforces a 9 GB storage cap for these videos and reclaims storage when an unused video message is deleted.
+Videos up to 100 MiB continue to use Cloudinary. Larger videos (up to 500 MiB) use multipart uploads to a private Backblaze B2 bucket and are delivered with short-lived signed URLs. The app enforces a 9 GB storage cap for these large videos and reclaims storage when an unused video message is deleted. This cap limits stored bytes; it does not limit playback/download traffic.
 
 Create a private B2 bucket. In **B2 Cloud Storage → Application Keys**, create an application key restricted to that bucket, with **Read and Write** access and the `large-videos-` file-name prefix. Enable **Allow List All Bucket Names** if prompted for S3-compatible SDK support. Do not use the master application key.
 
@@ -525,7 +525,13 @@ B2_APPLICATION_KEY
 B2_BUCKET_NAME
 ```
 
-Use the exact endpoint shown in the bucket details; the SDK derives its signing region from that endpoint. Backblaze's signup does not require a credit card. The free allowance includes 10 GB of storage and egress up to 3× average monthly stored data; usage beyond free allowances is billed. The app's 9 GB cap only counts this app's video objects, so include other account usage when monitoring the free allowance.
+Use the exact endpoint shown in the bucket details; the SDK derives its signing region from that endpoint. The app's 9 GB cap applies to large videos uploaded by this app; it limits storage only, not playback/download traffic.
+
+### Optional Cloudflare Worker video cache
+
+The app can send B2 playback through the Worker in `cloudflare/b2-video-worker` to cache repeat plays at Cloudflare's edge. From that directory, deploy it with `npx wrangler deploy`, then in **Workers & Pages → toffee-b2-video-cache → Settings → Variables and Secrets**, add `BACKEND_API_BASE_URL` with the public backend API base URL (for example, `https://api.example.com/api`). Set `B2_VIDEO_WORKER_URL` in the backend environment to the deployed Worker origin (for example, `https://toffee-b2-video-cache.<account>.workers.dev`) and restart the backend. Without that backend variable, playback continues directly from B2.
+
+The cache uses a 24-hour TTL and preserves byte-range playback. A cache miss still downloads from B2, so caching reduces repeated B2 egress but does not enforce a hard 1 GB traffic cap. Cloudflare's Free, Pro, and Business cacheable-object limit is 512 MB; files above that size are not cached. Cache hits may continue to serve a video until the cache expires, even if it is deleted from the app.
 
 Keep the bucket private and do not commit application keys.
 

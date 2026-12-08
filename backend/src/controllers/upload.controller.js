@@ -323,17 +323,71 @@ export const uploadVideo = async (req, res) => {
   }
 };
 
+const getB2VideoWorkerBaseUrl = () => {
+  const workerUrl = process.env.B2_VIDEO_WORKER_URL;
+  if (!workerUrl) return null;
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(workerUrl);
+  } catch {
+    const error = new Error("B2_VIDEO_WORKER_URL must be an HTTPS URL");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  if (
+    parsedUrl.protocol !== "https:" ||
+    parsedUrl.username ||
+    parsedUrl.password ||
+    parsedUrl.pathname !== "/" ||
+    parsedUrl.search ||
+    parsedUrl.hash
+  ) {
+    const error = new Error("B2_VIDEO_WORKER_URL must be an HTTPS origin");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  return parsedUrl.origin;
+};
+
+const respondWithB2VideoUrl = async (req, res, useWorker) => {
+  const signedUrl = await getB2VideoUrl(req.params.key);
+  if (!signedUrl) {
+    return res.status(404).json({ message: "Video not found" });
+  }
+
+  res.set("Cache-Control", "private, no-store");
+  if (useWorker) {
+    const workerBaseUrl = getB2VideoWorkerBaseUrl();
+    if (workerBaseUrl) {
+      return res.redirect(
+        302,
+        `${workerBaseUrl}/video/${encodeURIComponent(req.params.key)}`
+      );
+    }
+  }
+
+  return res.redirect(302, signedUrl);
+};
+
 export const getB2VideoRedirect = async (req, res) => {
   try {
-    const url = await getB2VideoUrl(req.params.key);
-    if (!url) {
-      return res.status(404).json({ message: "Video not found" });
-    }
-
-    res.set("Cache-Control", "private, no-store");
-    return res.redirect(302, url);
+    return await respondWithB2VideoUrl(req, res, true);
   } catch (error) {
-    console.error("B2 video URL error:", error.message);
+    console.error("B2 video redirect error:", error.message);
+    return res.status(error.statusCode || 502).json({
+      message: "Unable to access large video",
+    });
+  }
+};
+
+export const getB2VideoOriginRedirect = async (req, res) => {
+  try {
+    return await respondWithB2VideoUrl(req, res, false);
+  } catch (error) {
+    console.error("B2 video origin URL error:", error.message);
     return res.status(error.statusCode || 502).json({
       message: "Unable to access large video",
     });
