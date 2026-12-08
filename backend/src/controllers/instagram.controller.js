@@ -36,18 +36,18 @@ const getImageUrlsFromEmbed = async (shortcode, type) => {
   const text = String(html).replace(/\\+"/g, '"');
   const candidates = [];
 
-  for (const field of ["display_url", "thumbnail_src", "image_url"]) {
-    const matches = text.matchAll(
-      new RegExp(`"${field}"\\s*:\\s*"(https:[^"]+)"`, "g")
-    );
-    for (const match of matches) candidates.push(match[1]);
-  }
-
   const metaTags = text.match(/<meta\b[^>]*>/gi) || [];
   for (const tag of metaTags) {
     if (!/\b(?:property|name)\s*=\s*["']og:image["']/i.test(tag)) continue;
     const value = tag.match(/\bcontent\s*=\s*(["'])(.*?)\1/i)?.[2];
     if (value) candidates.push(value);
+  }
+
+  for (const field of ["display_url", "thumbnail_src", "image_url"]) {
+    const matches = text.matchAll(
+      new RegExp(`"${field}"\\s*:\\s*"(https:[^"]+)"`, "g")
+    );
+    for (const match of matches) candidates.push(match[1]);
   }
 
   return [
