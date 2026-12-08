@@ -39,6 +39,12 @@ export const useChatStore = create((set, get) => ({
   hasMoreNewer: false,
   scrollToMessageId: null,
   scrollToLatest: false,
+  searchHighlightMessageId: null,
+
+  setSearchHighlightMessageId: (id) =>
+    set({ searchHighlightMessageId: id }),
+
+  clearSearchHighlight: () => set({ searchHighlightMessageId: null }),
 
   // ---------------- REPLY FEATURE ----------------
 
@@ -126,11 +132,13 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
-  returnToLatest: () =>
-    get().getMessages(undefined, {
+  returnToLatest: () => {
+    set({ searchHighlightMessageId: null });
+    return get().getMessages(undefined, {
       replace: true,
       scrollToLatest: true,
-    }),
+    });
+  },
 
   clearScrollToLatest: () => set({ scrollToLatest: false }),
 
@@ -212,7 +220,9 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
-  loadMessagesAround: async (id) => {
+  loadMessagesAround: async (id, shouldApply = () => true) => {
+    if (!shouldApply()) return false;
+
     if (get().messages.some((message) => message._id === id)) {
       set({ scrollToMessageId: id });
       return true;
@@ -229,6 +239,7 @@ export const useChatStore = create((set, get) => ({
         hasMoreNewer = false,
         hasMoreOlder = false,
       } = res.data || {};
+      if (!shouldApply()) return false;
 
       set({
         messages,

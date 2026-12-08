@@ -38,6 +38,7 @@ const ChatContainer = () => {
     getNewerMessages,
     clearScrollToMessage,
     clearScrollToLatest,
+    searchHighlightMessageId,
   } = useChatStore();
 
   const { role: myRole, wallpaper } = useAuthStore();
@@ -48,7 +49,6 @@ const ChatContainer = () => {
   const newerSentinelRef = useRef(null);
   const [fullImage, setFullImage] = useState(null);
   const [wallpaperPickerOpen, setWallpaperPickerOpen] = useState(false);
-  const [highlightedMessageId, setHighlightedMessageId] = useState(null);
 
   // ================= CELEBRATION BURST (chat-wide, one-off) =================
   // The bubble's own confetti skin (see MessageBubble/MessageEffects) is
@@ -258,7 +258,6 @@ const ChatContainer = () => {
       ),
       behavior: "smooth",
     });
-    setHighlightedMessageId(scrollToMessageId);
     clearScrollToMessage();
   }, [clearScrollToMessage, messages, scrollToMessageId]);
 
@@ -269,15 +268,6 @@ const ChatContainer = () => {
     root.scrollTo({ top: 0, behavior: "smooth" });
     clearScrollToLatest();
   }, [clearScrollToLatest, messages, scrollToLatest]);
-
-  useEffect(() => {
-    if (!highlightedMessageId) return;
-    const timeout = window.setTimeout(
-      () => setHighlightedMessageId(null),
-      1800
-    );
-    return () => window.clearTimeout(timeout);
-  }, [highlightedMessageId]);
 
   // Swipe-to-reply now lives entirely inside MessageBubble (it needs
   // a live per-bubble offset while dragging, which has to be local
@@ -366,7 +356,7 @@ const ChatContainer = () => {
             key={message._id}
             message={message}
             isSelf={message.logger === myRole}
-            isSearchTarget={highlightedMessageId === message._id}
+            isSearchTarget={searchHighlightMessageId === message._id}
             onDelete={deleteMessage}
             onImageClick={handleImageClick}
             onSwipeReply={handleSwipeReply}

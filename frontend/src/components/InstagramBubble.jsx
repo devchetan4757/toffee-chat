@@ -1,6 +1,5 @@
-import { useState } from "react";
-import { RotateCw } from "lucide-react";
-import ReelPlayer from "./ReelPlayer";
+import { useEffect, useState } from "react";
+import { Image as ImageIcon } from "lucide-react";
 import { axiosInstance } from "../lib/axios";
 
 const getShortcode = (url) =>
@@ -9,77 +8,38 @@ const getShortcode = (url) =>
 const InstagramBubble = ({ url, type }) => {
   const isReel = type === "reel";
   const [imageFailed, setImageFailed] = useState(false);
-
-  const handleReplay = () => {
-    window.location.reload();
-  };
-
-  if (isReel) {
-    return (
-      <div
-        className="instagram-bubble"
-        style={{
-          width: "250px",
-          height: "380px",
-          borderRadius: "12px",
-          overflow: "hidden",
-          margin: "5px 0",
-          position: "relative",
-          backgroundColor: "#000",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            top: "-58px",
-            left: "-39px",
-            width: "300px",
-            height: "530px",
-          }}
-        >
-          <ReelPlayer url={url} type={type} />
-        </div>
-
-        <button
-          onClick={handleReplay}
-          style={{
-            position: "absolute",
-            bottom: "8px",
-            right: "8px",
-            background: "rgba(0,123,255,0.9)",
-            borderRadius: "50%",
-            padding: "6px",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
-          }}
-        >
-          <RotateCw size={18} color="#fff" />
-        </button>
-      </div>
-    );
-  }
-
-  // Post image from our backend proxy.
   const shortcode = getShortcode(url);
   const base = (axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "");
+  const imageUrl = shortcode
+    ? `${base}/upload/instagram-post/${encodeURIComponent(shortcode)}?type=${
+        isReel ? "reel" : "post"
+      }`
+    : null;
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [imageUrl]);
 
   return (
     <div
-      className="instagram-post-bubble"
+      className="instagram-post-bubble bg-base-200"
       style={{
-        width: "min(540px, 85vw)",
+        width: isReel ? "250px" : "min(540px, 85vw)",
         maxWidth: "100%",
-        overflow: "visible",
+        aspectRatio: isReel
+          ? "2 / 3"
+          : imageFailed || !imageUrl
+            ? "1 / 1"
+            : undefined,
+        overflow: "hidden",
+        borderRadius: "12px",
         margin: "5px 0",
       }}
     >
-      {shortcode && !imageFailed ? (
+      {imageUrl && !imageFailed ? (
         <img
-          src={`${base}/upload/instagram-post/${shortcode}`}
-          alt="Instagram post"
+          src={imageUrl}
+          alt={isReel ? "Instagram reel preview" : "Instagram post preview"}
           loading="lazy"
           decoding="async"
           crossOrigin="use-credentials"
@@ -87,50 +47,19 @@ const InstagramBubble = ({ url, type }) => {
           style={{
             display: "block",
             width: "100%",
-            height: "auto",
-            borderRadius: "12px",
+            height: isReel ? "100%" : "auto",
+            objectFit: isReel ? "cover" : "contain",
           }}
         />
-      ) : shortcode ? (
-        <div
-          style={{
-            width: "100%",
-            aspectRatio: "1.05 / 1",
-            borderRadius: "12px",
-            overflow: "hidden",
-            position: "relative",
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: "-70px",
-              left: "-2px",
-              width: "calc(100% + 4px)",
-            }}
-          >
-            <ReelPlayer url={url} type={type} />
-          </div>
-        </div>
       ) : (
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block rounded-xl border border-base-300 bg-base-100 px-4 py-3 text-sm text-primary underline"
+        <div
+          role="img"
+          aria-label="Instagram image preview unavailable"
+          className="grid h-full min-h-40 w-full place-items-center text-base-content/40"
         >
-          Unable to load the post image. Open it on Instagram.
-        </a>
+          <ImageIcon size={28} aria-hidden="true" />
+        </div>
       )}
-
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-2 inline-flex rounded-lg border border-base-300 bg-base-100 px-3 py-2 text-sm text-primary underline"
-      >
-        Open on Instagram
-      </a>
     </div>
   );
 };

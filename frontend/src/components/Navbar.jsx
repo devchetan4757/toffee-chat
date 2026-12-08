@@ -15,7 +15,7 @@ import {
   ChevronDown,
   X,
 } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 
 const Navbar = ({ autoPlay, setAutoPlay }) => {
   const { logout, isAuthenticated, authUser, otherUser } = useAuthStore();
@@ -27,6 +27,9 @@ const Navbar = ({ autoPlay, setAutoPlay }) => {
     searchImages,
     loadMessagesAround,
     returnToLatest,
+    setSearchHighlightMessageId,
+    clearSearchHighlight,
+    searchHighlightMessageId,
   } = useChatStore();
 
   const location = useLocation();
@@ -58,11 +61,10 @@ const otherOn =
   
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef(null);
-  const searchRef = useRef(null);
   const searchInputRef = useRef(null);
+  const searchRequestRef = useRef(0);
   const [localAutoPlay, setLocalAutoPlay] = useState(autoPlay);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchMode, setSearchMode] = useState("messages");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
@@ -70,6 +72,33 @@ const otherOn =
   const [searchCursor, setSearchCursor] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
   const [photoSearchFailed, setPhotoSearchFailed] = useState(false);
+  const isImagePickerMode = searchQuery.trim().toLowerCase() === "@image";
+
+  const resetSearchState = useCallback(() => {
+    searchRequestRef.current += 1;
+    setSearchQuery("");
+    setSearchResults([]);
+    setActiveSearchIndex(-1);
+    setHasMoreSearchResults(false);
+    setSearchCursor(null);
+    setIsSearching(false);
+    setPhotoSearchFailed(false);
+
+    if (searchHighlightMessageId) {
+      returnToLatest();
+    } else {
+      clearSearchHighlight();
+    }
+  }, [
+    clearSearchHighlight,
+    returnToLatest,
+    searchHighlightMessageId,
+  ]);
+
+  const handleCloseSearch = useCallback(() => {
+    resetSearchState();
+    setSearchOpen(false);
+  }, [resetSearchState]);
 
   useEffect(() => {
     setLocalAutoPlay(autoPlay);
@@ -79,25 +108,15 @@ const otherOn =
     if (!searchOpen) return;
 
     searchInputRef.current?.focus();
-    const handleOutsideClick = (event) => {
-      if (searchRef.current && !searchRef.current.contains(event.target)) {
-        setSearchOpen(false);
-      }
-    };
     const handleEscape = (event) => {
-      if (event.key === "Escape") setSearchOpen(false);
+      if (event.key === "Escape") handleCloseSearch();
     };
-
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("touchstart", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
 
     return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("touchstart", handleOutsideClick);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [searchOpen]);
+  }, [handleCloseSearch, searchOpen]);
 
   const handleAutoToggle = () => {
     if (isMusicPage) return;
@@ -121,26 +140,38 @@ const otherOn =
     };
   }, []);
 
-  const showSearchResult = async (index, results = searchResults) => {
+  const showSearchResult = async (
+    index,
+    results = searchResults,
+    requestId = searchRequestRef.current
+  ) => {
     const result = results[index];
     if (!result) return;
 
     searchInputRef.current?.blur();
     setIsSearching(true);
     try {
-      if (await loadMessagesAround(result._id)) {
-        setActiveSearchIndex(index);
+      const isCurrentSearch = () => requestId === searchRequestRef.current;
+      if (await loadMessagesAround(result._id, isCurrentSearch)) {
+        if (!isCurrentSearch()) return;
+        if (searchOpen && searchQuery.trim()) {
+          setSearchHighlightMessageId(result._id);
+          setActiveSearchIndex(index);
+        } else {
+          clearSearchHighlight();
+        }
       }
     } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestRef.current) setIsSearching(false);
     }
   };
 
   const handleSearchSubmit = async (event) => {
     event.preventDefault();
     const query = searchQuery.trim();
-    if (!query || isSearching) return;
+    if (!query || isSearching || isImagePickerMode) return;
 
+    const requestId = ++searchRequestRef.current;
     setIsSearching(true);
     setSearchResults([]);
     setActiveSearchIndex(-1);
@@ -149,7 +180,7 @@ const otherOn =
 
     try {
       const page = await searchMessages(query);
-      if (!page) return;
+      if (requestId !== searchRequestRef.current || !page) return;
 
       const results = page.messages || [];
       setSearchResults(results);
@@ -157,10 +188,10 @@ const otherOn =
       setSearchCursor(page.nextCursor || null);
 
       if (results.length) {
-        await showSearchResult(0, results);
+        await showSearchResult(0, results, requestId);
       }
     } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestRef.current) setIsSearching(false);
     }
   };
 
@@ -178,61 +209,36 @@ const otherOn =
 
     if (!hasMoreSearchResults || !searchCursor || isSearching) return;
 
+    const requestId = searchRequestRef.current;
     setIsSearching(true);
     try {
       const page = await searchMessages(
         searchQuery.trim(),
         searchCursor
       );
-      if (!page) return;
+      if (requestId !== searchRequestRef.current || !page) return;
 
       const results = [...searchResults, ...(page.messages || [])];
       setSearchResults(results);
       setHasMoreSearchResults(page.hasMore);
       setSearchCursor(page.nextCursor || null);
       if (results.length > searchResults.length) {
-        await showSearchResult(searchResults.length, results);
+        await showSearchResult(searchResults.length, results, requestId);
       }
     } finally {
-      setIsSearching(false);
-    }
-  };
-
-  const handleSearchModeChange = async (mode) => {
-    if (mode === searchMode || isSearching) return;
-
-    setSearchMode(mode);
-    setSearchResults([]);
-    setActiveSearchIndex(-1);
-    setHasMoreSearchResults(false);
-    setSearchCursor(null);
-    setPhotoSearchFailed(false);
-
-    if (mode !== "photos") return;
-
-    setIsSearching(true);
-    try {
-      const page = await searchImages();
-      if (!page) {
-        setPhotoSearchFailed(true);
-        return;
-      }
-
-      setSearchResults(page.messages || []);
-      setHasMoreSearchResults(page.hasMore);
-      setSearchCursor(page.nextCursor || null);
-    } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestRef.current) setIsSearching(false);
     }
   };
 
   const loadMorePhotos = async () => {
     if (!hasMoreSearchResults || !searchCursor || isSearching) return;
 
+    const requestId = searchRequestRef.current;
     setIsSearching(true);
     setPhotoSearchFailed(false);
     try {
       const page = await searchImages(searchCursor);
+      if (requestId !== searchRequestRef.current) return;
       if (!page) {
         setPhotoSearchFailed(true);
         return;
@@ -245,27 +251,67 @@ const otherOn =
       setHasMoreSearchResults(page.hasMore);
       setSearchCursor(page.nextCursor || null);
     } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestRef.current) setIsSearching(false);
     }
   };
 
+  useEffect(() => {
+    if (!searchOpen || !isImagePickerMode) return undefined;
+
+    let active = true;
+    setIsSearching(true);
+    setPhotoSearchFailed(false);
+
+    const loadImages = async () => {
+      try {
+        const page = await searchImages();
+        if (!active) return;
+        if (!page) {
+          setPhotoSearchFailed(true);
+          return;
+        }
+
+        setSearchResults(page.messages || []);
+        setActiveSearchIndex(-1);
+        setHasMoreSearchResults(page.hasMore);
+        setSearchCursor(page.nextCursor || null);
+      } finally {
+        if (active) setIsSearching(false);
+      }
+    };
+
+    loadImages();
+    return () => {
+      active = false;
+    };
+  }, [isImagePickerMode, searchImages, searchOpen]);
+
   const handleSearchInputChange = (event) => {
     const query = event.target.value;
+    const wasImagePickerMode = isImagePickerMode;
+    const nextIsImagePickerMode = query.trim().toLowerCase() === "@image";
+    searchRequestRef.current += 1;
     setSearchQuery(query);
+    setIsSearching(false);
 
-    if (query.trim()) return;
+    if (wasImagePickerMode && nextIsImagePickerMode) return;
 
     setSearchResults([]);
     setActiveSearchIndex(-1);
     setHasMoreSearchResults(false);
     setSearchCursor(null);
 
-    returnToLatest();
-  };
-
-  const handleCloseSearch = () => {
-    if (searchResults.length > 0) returnToLatest();
-    setSearchOpen(false);
+    if (!query.trim()) {
+      setPhotoSearchFailed(false);
+      if (searchHighlightMessageId) {
+        returnToLatest();
+      } else {
+        clearSearchHighlight();
+      }
+    } else if (wasImagePickerMode !== nextIsImagePickerMode) {
+      setIsSearching(false);
+      setPhotoSearchFailed(false);
+    }
   };
 
   return (
@@ -341,10 +387,16 @@ const otherOn =
                   </div>
                 )}
                 {location.pathname === "/home" && (
-                  <div ref={searchRef} className="relative">
+                  <div className="relative">
                     <button
                       type="button"
-                      onClick={() => setSearchOpen((value) => !value)}
+                      onClick={() => {
+                        if (searchOpen) {
+                          handleCloseSearch();
+                        } else {
+                          setSearchOpen(true);
+                        }
+                      }}
                       className="btn btn-sm btn-ghost btn-circle border border-base-300/70"
                       aria-label="Search chat messages"
                       aria-expanded={searchOpen}
@@ -360,30 +412,30 @@ const otherOn =
                           role="search"
                           aria-label="Search chat messages"
                         >
-                          {searchMode === "messages" && (
-                            <>
-                              <input
-                                ref={searchInputRef}
-                                value={searchQuery}
-                                onChange={handleSearchInputChange}
-                                className="input input-sm input-bordered min-w-0 flex-1"
-                                placeholder="Search messages"
-                                maxLength={100}
-                              />
-                              <button
-                                type="submit"
-                                className="btn btn-sm btn-primary"
-                                disabled={isSearching || !searchQuery.trim()}
-                                aria-label="Search"
-                              >
-                                {isSearching ? (
-                                  <span className="loading loading-spinner loading-xs" />
-                                ) : (
-                                  <Search className="h-4 w-4" />
-                                )}
-                              </button>
-                            </>
-                          )}
+                          <input
+                            ref={searchInputRef}
+                            value={searchQuery}
+                            onChange={handleSearchInputChange}
+                            className="input input-sm input-bordered min-w-0 flex-1"
+                            placeholder="Search messages or type @image"
+                            maxLength={100}
+                          />
+                          <button
+                            type="submit"
+                            className="btn btn-sm btn-primary"
+                            disabled={
+                              isSearching ||
+                              !searchQuery.trim() ||
+                              isImagePickerMode
+                            }
+                            aria-label="Search"
+                          >
+                            {isSearching ? (
+                              <span className="loading loading-spinner loading-xs" />
+                            ) : (
+                              <Search className="h-4 w-4" />
+                            )}
+                          </button>
                           <button
                             type="button"
                             onClick={handleCloseSearch}
@@ -394,28 +446,7 @@ const otherOn =
                           </button>
                         </form>
 
-                        <div className="mt-3 flex gap-2 border-b border-base-300 pb-2">
-                          {[
-                            { id: "messages", label: "Messages", Icon: Search },
-                            { id: "photos", label: "Photos", Icon: Image },
-                          ].map(({ id, label, Icon }) => (
-                            <button
-                              key={id}
-                              type="button"
-                              onClick={() => handleSearchModeChange(id)}
-                              disabled={isSearching}
-                              aria-pressed={searchMode === id}
-                              className={`btn btn-xs ${
-                                searchMode === id ? "btn-primary" : "btn-ghost"
-                              }`}
-                            >
-                              <Icon className="h-3.5 w-3.5" />
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {searchMode === "photos" ? (
+                        {isImagePickerMode ? (
                           <>
                             {searchResults.length > 0 && (
                               <div className="mt-3 grid max-h-72 grid-cols-4 gap-2 overflow-y-auto">
