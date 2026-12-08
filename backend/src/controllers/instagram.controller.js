@@ -22,6 +22,61 @@ const decodeImageUrl = (value) =>
     .replace(/\\+u0026/gi, "&")
     .replace(/&amp;/gi, "&");
 
+const getAttribute = (tag, name) =>
+  tag.match(new RegExp(`\\b${name}\\s*=\\s*(["'])(.*?)\\1`, "i"))?.[2];
+
+export const extractInstagramImageUrls = (html) => {
+  const text = String(html).replace(/\\+"/g, '"');
+  const postImageUrls = [];
+  const otherImageUrls = [];
+  const candidates = [];
+
+  const addCandidate = (value, target) => {
+    if (!value) return;
+
+    try {
+      const parsedUrl = new URL(decodeImageUrl(value));
+      if (
+        parsedUrl.protocol === "https:" &&
+        ALLOWED_MEDIA_HOST.test(parsedUrl.hostname)
+      ) {
+        target.push(parsedUrl.toString());
+      }
+    } catch {
+      // Ignore malformed and untrusted image URLs.
+    }
+  };
+
+  for (const tag of text.match(/<meta\b[^>]*>/gi) || []) {
+    if (!/\b(?:property|name)\s*=\s*["']og:image["']/i.test(tag)) continue;
+    addCandidate(getAttribute(tag, "content"), candidates);
+  }
+
+  for (const field of ["display_url", "thumbnail_src", "image_url"]) {
+    const matches = text.matchAll(
+      new RegExp(`"${field}"\\s*:\\s*"(https:[^"]+)"`, "g")
+    );
+    for (const match of matches) addCandidate(match[1], candidates);
+  }
+
+  for (const tag of text.match(/<img\b[^>]*>/gi) || []) {
+    const target = /instagram\s+(?:post|reel)\s+shared/i.test(
+      getAttribute(tag, "alt") || ""
+    )
+      ? postImageUrls
+      : otherImageUrls;
+    addCandidate(
+      getAttribute(tag, "src") || getAttribute(tag, "data-src"),
+      target
+    );
+  }
+
+  return [...new Set([...postImageUrls, ...candidates, ...otherImageUrls])].slice(
+    0,
+    4
+  );
+};
+
 const getImageUrlsFromEmbed = async (shortcode, type) => {
   const path = type === "reel" ? "reel" : "p";
   const { data: html } = await axios.get(
@@ -30,41 +85,14 @@ const getImageUrlsFromEmbed = async (shortcode, type) => {
       timeout: 10000,
       maxRedirects: 3,
       responseType: "text",
-      headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" },
+      headers: {
+        "User-Agent": UA,
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.instagram.com/",
+      },
     }
   );
-  const text = String(html).replace(/\\+"/g, '"');
-  const candidates = [];
-
-  const metaTags = text.match(/<meta\b[^>]*>/gi) || [];
-  for (const tag of metaTags) {
-    if (!/\b(?:property|name)\s*=\s*["']og:image["']/i.test(tag)) continue;
-    const value = tag.match(/\bcontent\s*=\s*(["'])(.*?)\1/i)?.[2];
-    if (value) candidates.push(value);
-  }
-
-  for (const field of ["display_url", "thumbnail_src", "image_url"]) {
-    const matches = text.matchAll(
-      new RegExp(`"${field}"\\s*:\\s*"(https:[^"]+)"`, "g")
-    );
-    for (const match of matches) candidates.push(match[1]);
-  }
-
-  return [
-    ...new Set(
-      candidates.flatMap((candidate) => {
-        try {
-          const parsedUrl = new URL(decodeImageUrl(candidate));
-          return parsedUrl.protocol === "https:" &&
-            ALLOWED_MEDIA_HOST.test(parsedUrl.hostname)
-            ? [parsedUrl.toString()]
-            : [];
-        } catch {
-          return [];
-        }
-      })
-    ),
-  ].slice(0, 4);
+  return extractInstagramImageUrls(html);
 };
 
 /* ------------------------------------------------------------------ */
@@ -94,7 +122,11 @@ export const getInstagramPostImage = async (req, res) => {
           timeout: 10000,
           maxRedirects: 5,
           maxContentLength: MAX_IMAGE_BYTES,
-          headers: { "User-Agent": UA, Accept: "image/*" },
+          headers: {
+            "User-Agent": UA,
+            Accept: "image/*",
+            Referer: "https://www.instagram.com/",
+          },
           beforeRedirect: (options) => {
             if (!ALLOWED_MEDIA_HOST.test(options.hostname || "")) {
               throw new Error("Instagram redirected to an untrusted media host");
