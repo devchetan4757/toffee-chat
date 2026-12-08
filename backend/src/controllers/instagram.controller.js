@@ -77,22 +77,41 @@ export const extractInstagramImageUrls = (html) => {
   );
 };
 
-const getImageUrlsFromEmbed = async (shortcode, type) => {
+const getImageUrlsFromInstagram = async (shortcode, type) => {
   const path = type === "reel" ? "reel" : "p";
-  const { data: html } = await axios.get(
-    `https://www.instagram.com/${path}/${encodeURIComponent(shortcode)}/embed/captioned/`,
-    {
-      timeout: 10000,
-      maxRedirects: 3,
-      responseType: "text",
-      headers: {
-        "User-Agent": UA,
-        "Accept-Language": "en-US,en;q=0.9",
-        Referer: "https://www.instagram.com/",
-      },
-    }
+  const postUrl = `https://www.instagram.com/${path}/${encodeURIComponent(shortcode)}/`;
+  const requestOptions = {
+    timeout: 10000,
+    maxRedirects: 3,
+    responseType: "text",
+    headers: {
+      "User-Agent": UA,
+      "Accept-Language": "en-US,en;q=0.9",
+      Referer: "https://www.instagram.com/",
+    },
+  };
+
+  let postPageError;
+  try {
+    const { data: html } = await axios.get(postUrl, requestOptions);
+    const imageUrls = extractInstagramImageUrls(html);
+    if (imageUrls.length) return imageUrls;
+  } catch (error) {
+    postPageError = error;
+  }
+
+  const { data: embedHtml } = await axios.get(
+    `${postUrl}embed/captioned/`,
+    requestOptions
   );
-  return extractInstagramImageUrls(html);
+  const embedImageUrls = extractInstagramImageUrls(embedHtml);
+  if (!embedImageUrls.length && postPageError) {
+    console.warn(
+      "Instagram post page lookup failed:",
+      postPageError.message
+    );
+  }
+  return embedImageUrls;
 };
 
 /* ------------------------------------------------------------------ */
@@ -110,7 +129,7 @@ export const getInstagramPostImage = async (req, res) => {
   }
 
   try {
-    const imageUrls = await getImageUrlsFromEmbed(shortcode, type);
+    const imageUrls = await getImageUrlsFromInstagram(shortcode, type);
     if (!imageUrls.length) {
       return res.status(404).json({ message: "Instagram post image not found" });
     }

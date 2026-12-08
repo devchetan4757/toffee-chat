@@ -24,3 +24,13 @@ test("ignores image URLs outside Instagram's CDN hosts", () => {
 
   assert.deepEqual(extractInstagramImageUrls(html), []);
 });
+
+test("extracts the preview image from a canonical post page's Open Graph metadata", () => {
+  const imageUrl =
+    "https://scontent.cdninstagram.com/photo.jpg?width=640&amp;quality=90";
+  const html = `<meta property="og:image" content="${imageUrl}">`;
+
+  assert.deepEqual(extractInstagramImageUrls(html), [
+    imageUrl.replace(/&amp;/g, "&"),
+  ]);
+});
