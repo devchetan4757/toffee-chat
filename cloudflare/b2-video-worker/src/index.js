@@ -1,6 +1,8 @@
 const VIDEO_KEY_PATTERN =
   /^large-videos-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CACHE_TTL_SECONDS = 60 * 60 * 24;
+const MAX_CACHEABLE_VIDEO_BYTES = 512_000_000;
+const CACHE_PRIME_HEADER = "X-Video-Cache-Prime";
 const CACHEABLE_HEADERS = [
   "accept-ranges",
   "content-length",
@@ -10,13 +12,14 @@ const CACHEABLE_HEADERS = [
   "last-modified",
 ];
 
-const jsonResponse = (status, message) =>
+const jsonResponse = (status, message, extraHeaders = {}) =>
   new Response(JSON.stringify({ message }), {
     status,
     headers: {
       "Cache-Control": "no-store",
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
+      ...extraHeaders,
     },
   });
 
@@ -71,6 +74,8 @@ const copyVideoHeaders = (originHeaders) => {
 
 export default {
   async fetch(request, env) {
+    const requestUrl = new URL(request.url);
+
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -87,9 +92,61 @@ export default {
       return jsonResponse(405, "Only GET requests are supported");
     }
 
-    const key = new URL(request.url).pathname.match(/^\/video\/(.+)$/)?.[1];
+    const videoKey = requestUrl.pathname.match(/^\/video\/(.+)$/)?.[1];
+    const primeKey = requestUrl.pathname.match(/^\/prime\/(.+)$/)?.[1];
+    const key = videoKey || primeKey;
     if (!key || !VIDEO_KEY_PATTERN.test(key)) {
       return jsonResponse(404, "Video not found");
+    }
+
+    if (primeKey) {
+      let response;
+      try {
+        response = await fetch(
+          new Request(`${requestUrl.origin}/video/${key}`, {
+            headers: { [CACHE_PRIME_HEADER]: "1" },
+          })
+        );
+      } catch (error) {
+        console.error("B2 video cache preparation failed:", error.message);
+        return jsonResponse(502, "Unable to prepare the video cache");
+      }
+
+      if (response.status !== 200) {
+        const result = await response.json().catch(() => ({}));
+        return jsonResponse(
+          response.status,
+          result.message || "Video could not be cached"
+        );
+      }
+
+      const contentLength = Number(response.headers.get("Content-Length"));
+      if (
+        Number.isFinite(contentLength) &&
+        contentLength > MAX_CACHEABLE_VIDEO_BYTES
+      ) {
+        await response.body?.cancel();
+        return jsonResponse(
+          413,
+          "This video exceeds Cloudflare's per-file cache limit"
+        );
+      }
+
+      try {
+        const reader = response.body?.getReader();
+        if (!reader) {
+          return jsonResponse(502, "Storage returned an empty video");
+        }
+
+        while (!(await reader.read()).done) {
+          // Consume the complete response so Cloudflare can finish caching it.
+        }
+      } catch (error) {
+        console.error("B2 video cache fill failed:", error.message);
+        return jsonResponse(502, "The video cache fill did not complete");
+      }
+
+      return jsonResponse(200, "Video prepared");
     }
 
     let backendApiBaseUrl;
@@ -131,6 +188,32 @@ export default {
     }
 
     const headers = copyVideoHeaders(originResponse.headers);
+    const isCachePrimeRequest =
+      request.headers.get(CACHE_PRIME_HEADER) === "1";
+    const fullSize = Number(
+      originResponse.headers.get("Content-Range")?.split("/")[1] ||
+        originResponse.headers.get("Content-Length")
+    );
+
+    if (
+      Number.isFinite(fullSize) &&
+      fullSize > MAX_CACHEABLE_VIDEO_BYTES
+    ) {
+      if (isCachePrimeRequest) {
+        await originResponse.body?.cancel();
+        return jsonResponse(
+          413,
+          "This video exceeds Cloudflare's per-file cache limit"
+        );
+      }
+      headers.set("Cache-Control", "no-store");
+    }
+
+    if (isCachePrimeRequest && originResponse.status !== 200) {
+      await originResponse.body?.cancel();
+      return jsonResponse(502, "Storage did not return the complete video");
+    }
+
     if (originResponse.status !== 200 && originResponse.status !== 206) {
       headers.set("Cache-Control", "no-store");
     }

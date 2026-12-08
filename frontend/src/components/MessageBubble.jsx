@@ -125,7 +125,8 @@ const MessageContent = memo(function MessageContent({
         <VideoPlayer
           src={message.video}
           compact
-          className="mt-2 h-[220px] w-[240px] max-w-full rounded-xl border border-white/10 shadow-md"
+          naturalRatio
+          className="mt-2 aspect-video max-h-[65vh] w-[min(85vw,420px)] max-w-full rounded-xl border border-white/10 shadow-md"
         />
       )}
 
@@ -182,7 +183,9 @@ const MessageBubble = memo(function MessageBubble({
 }) {
   const media = detectInstagramMedia(message.text);
   const mediaWidthClass =
-    media?.type === "post" ? "max-w-full" : "max-w-[85%] sm:max-w-[75%]";
+    media?.type === "post" || message.video
+      ? "max-w-full"
+      : "max-w-[85%] sm:max-w-[75%]";
   const effect = message.effect ?? message.effect_type ?? null;
 
   const [dragX, setDragX] = useState(0);

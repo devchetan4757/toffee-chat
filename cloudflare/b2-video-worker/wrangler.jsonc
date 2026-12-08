@@ -3,6 +3,7 @@
   "name": "toffee-b2-video-cache",
   "main": "src/index.js",
   "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   "cache": {
     "enabled": true

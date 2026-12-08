@@ -383,6 +383,31 @@ export const getB2VideoRedirect = async (req, res) => {
   }
 };
 
+export const getB2VideoCachePrimeRedirect = async (req, res) => {
+  try {
+    const signedUrl = await getB2VideoUrl(req.params.key);
+    if (!signedUrl) {
+      return res.status(404).json({ message: "Video not found" });
+    }
+
+    const workerBaseUrl = getB2VideoWorkerBaseUrl();
+    if (!workerBaseUrl) {
+      return res.status(503).json({ message: "Video cache is not configured" });
+    }
+
+    res.set("Cache-Control", "private, no-store");
+    return res.redirect(
+      302,
+      `${workerBaseUrl}/prime/${encodeURIComponent(req.params.key)}`
+    );
+  } catch (error) {
+    console.error("B2 video cache redirect error:", error.message);
+    return res.status(error.statusCode || 502).json({
+      message: "Unable to prepare large video",
+    });
+  }
+};
+
 export const getB2VideoOriginRedirect = async (req, res) => {
   try {
     return await respondWithB2VideoUrl(req, res, false);

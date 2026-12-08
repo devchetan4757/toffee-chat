@@ -1611,7 +1611,13 @@
 .video-player:fullscreen {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   border-radius: 0;
+  background: #000;
+}
+
+.video-player:fullscreen .video-controls {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 .video-progress {
@@ -1619,15 +1625,22 @@
   background: rgba(255, 255, 255, 0.35);
   border-radius: 999px;
   accent-color: #fff;
+  touch-action: pan-y;
 }
 
 .video-progress::-webkit-slider-thumb {
   appearance: none;
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+@media (hover: none) {
+  .video-player:not([data-compact="true"]) .video-controls {
+    opacity: 1;
+  }
 }
 
 .media-bubble {

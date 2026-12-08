@@ -56,11 +56,21 @@ const VideoPlayer = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [videoRatio, setVideoRatio] = useState(null);
   const [videoError, setVideoError] = useState(false);
-  const videoSrc = src?.startsWith("b2://")
-    ? `${(axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "")}/upload/video/b2/${encodeURIComponent(
-        src.slice(5)
-      )}`
+  const isB2Video = src?.startsWith("b2://");
+  const apiBase = (axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "");
+  const videoKey = isB2Video ? src.slice(5) : null;
+  const videoSrc = isB2Video
+    ? `${apiBase}/upload/video/b2/${encodeURIComponent(videoKey)}`
     : optimizeVideoUrl(src);
+  const cachePrimeUrl = isB2Video
+    ? `${apiBase}/upload/video/b2-prime/${encodeURIComponent(videoKey)}`
+    : null;
+  const [cachePrimed, setCachePrimed] = useState(false);
+  const [streamWithoutCache, setStreamWithoutCache] = useState(false);
+  const [isPreparingCache, setIsPreparingCache] = useState(false);
+  const [cachePreparationError, setCachePreparationError] = useState("");
+  const cachePreparationRef = useRef(false);
+  const cachePreparationAbortRef = useRef(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -97,22 +107,85 @@ const VideoPlayer = ({
     setIsBuffering(false);
     setVideoRatio(null);
     setVideoError(false);
+    setCachePrimed(false);
+    setStreamWithoutCache(false);
+    setIsPreparingCache(false);
+    setCachePreparationError("");
+    cachePreparationRef.current = false;
+    cachePreparationAbortRef.current?.abort();
     video.load();
   }, [videoSrc]);
+
+  useEffect(
+    () => () => {
+      cachePreparationAbortRef.current?.abort();
+    },
+    []
+  );
+
+  const playVideo = async (video) => {
+    setShouldPreload(true);
+    setIsBuffering(true);
+    try {
+      await video.play();
+    } catch {
+      setPlaying(false);
+      setIsBuffering(false);
+      setVideoError(true);
+    }
+  };
+
+  const prepareCacheAndPlay = async (video) => {
+    if (!cachePrimeUrl || cachePreparationRef.current) return;
+
+    cachePreparationRef.current = true;
+    const controller = new AbortController();
+    cachePreparationAbortRef.current = controller;
+    setVideoError(false);
+    setCachePreparationError("");
+    setIsPreparingCache(true);
+    setIsBuffering(true);
+
+    try {
+      const response = await fetch(cachePrimeUrl, {
+        credentials: "omit",
+        signal: controller.signal,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(result.message || "Video could not be cached");
+      }
+
+      setCachePrimed(true);
+      video.load();
+      await video.play();
+    } catch (error) {
+      if (error.name === "AbortError") {
+        setIsBuffering(false);
+        return;
+      }
+
+      setCachePreparationError(
+        error.message || "Video could not be prepared for playback"
+      );
+      setPlaying(false);
+      setIsBuffering(false);
+    } finally {
+      cachePreparationRef.current = false;
+      cachePreparationAbortRef.current = null;
+      setIsPreparingCache(false);
+    }
+  };
 
   const togglePlay = async () => {
     const video = videoRef.current;
     if (!video) return;
 
     if (video.paused) {
-      setShouldPreload(true);
-      setIsBuffering(true);
-      try {
-        await video.play();
-      } catch {
-        setPlaying(false);
-        setIsBuffering(false);
-        setVideoError(true);
+      if (cachePrimeUrl && !cachePrimed && !streamWithoutCache) {
+        await prepareCacheAndPlay(video);
+      } else {
+        await playVideo(video);
       }
     } else {
       video.pause();
@@ -125,17 +198,26 @@ const VideoPlayer = ({
 
     setVideoError(false);
     setLoaded(false);
-    setShouldPreload(true);
-    setIsBuffering(true);
-    video.load();
-
-    try {
-      await video.play();
-    } catch {
-      setPlaying(false);
-      setIsBuffering(false);
-      setVideoError(true);
+    if (cachePrimeUrl && !cachePrimed && !streamWithoutCache) {
+      await prepareCacheAndPlay(video);
+    } else {
+      video.load();
+      await playVideo(video);
     }
+  };
+
+  const continueWithoutCache = async () => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    setCachePreparationError("");
+    setStreamWithoutCache(true);
+    video.load();
+    await playVideo(video);
+  };
+
+  const cancelCachePreparation = () => {
+    cachePreparationAbortRef.current?.abort();
   };
 
   const toggleMute = () => {
@@ -148,6 +230,12 @@ const VideoPlayer = ({
   const enterFullscreen = async () => {
     const element = containerRef.current;
     if (!element) return;
+
+    const video = videoRef.current;
+    if (!document.fullscreenElement && video?.webkitEnterFullscreen) {
+      video.webkitEnterFullscreen();
+      return;
+    }
 
     try {
       if (document.fullscreenElement) {
@@ -172,6 +260,7 @@ const VideoPlayer = ({
     <div
       ref={containerRef}
       className={`video-player group relative overflow-hidden bg-base-200 ${className}`}
+      data-compact={compact ? "true" : "false"}
       style={
         naturalRatio && videoRatio
           ? { aspectRatio: videoRatio }
@@ -217,7 +306,33 @@ const VideoPlayer = ({
         onClick={togglePlay}
       />
 
-      {videoError ? (
+      {cachePreparationError ? (
+        <div
+          role="alert"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-base-200/95 px-3 text-center text-base-content/75"
+        >
+          <AlertTriangle className="h-5 w-5 text-warning" />
+          <span className="text-xs font-medium">
+            {cachePreparationError}
+          </span>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={retryVideo}
+              className="btn btn-xs btn-ghost"
+            >
+              Retry cache
+            </button>
+            <button
+              type="button"
+              onClick={continueWithoutCache}
+              className="btn btn-xs btn-primary"
+            >
+              Stream anyway
+            </button>
+          </div>
+        </div>
+      ) : videoError ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-base-200/95 px-3 text-center text-base-content/65">
           <AlertTriangle className="h-5 w-5 text-warning" />
           <span className="text-xs font-medium">Video couldn&apos;t be loaded</span>
@@ -227,6 +342,27 @@ const VideoPlayer = ({
             className="btn btn-xs btn-ghost"
           >
             Retry
+          </button>
+        </div>
+      ) : isPreparingCache ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/55 px-4 text-center text-white"
+        >
+          <span className="loading loading-spinner loading-md" />
+          <span className="text-sm font-medium">
+            Preparing full video in nearby cache...
+          </span>
+          <span className="text-xs text-white/75">
+            Large videos can take a while.
+          </span>
+          <button
+            type="button"
+            onClick={cancelCachePreparation}
+            className="btn btn-xs btn-ghost text-white"
+          >
+            Cancel
           </button>
         </div>
       ) : (((shouldPreload || autoPlay) && !loaded) || isBuffering) && (
@@ -253,7 +389,7 @@ const VideoPlayer = ({
         <div
           className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 pb-2 pt-8 transition-opacity ${
             compact ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-          }`}
+          } video-controls`}
         >
           <input
             type="range"
@@ -270,19 +406,19 @@ const VideoPlayer = ({
             <button
               type="button"
               onClick={togglePlay}
-              className="rounded p-1 hover:bg-white/15"
+              className="flex h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/15 sm:h-9 sm:min-w-9"
               aria-label={playing ? "Pause video" : "Play video"}
             >
-              {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+              {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
             </button>
 
             <button
               type="button"
               onClick={toggleMute}
-              className="rounded p-1 hover:bg-white/15"
+              className="flex h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/15 sm:h-9 sm:min-w-9"
               aria-label={muted ? "Unmute video" : "Mute video"}
             >
-              {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
 
             <span className="min-w-max text-[10px] tabular-nums opacity-90">
@@ -292,10 +428,10 @@ const VideoPlayer = ({
             <button
               type="button"
               onClick={enterFullscreen}
-              className="ml-auto rounded p-1 hover:bg-white/15"
+              className="ml-auto flex h-11 min-w-11 items-center justify-center rounded-lg hover:bg-white/15 sm:h-9 sm:min-w-9"
               aria-label="View fullscreen"
             >
-              <Maximize size={16} />
+              <Maximize size={18} />
             </button>
           </div>
         </div>
