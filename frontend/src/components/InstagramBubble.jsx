@@ -8,17 +8,51 @@ const getShortcode = (url) =>
 const InstagramBubble = ({ url, type }) => {
   const isReel = type === "reel";
   const [imageFailed, setImageFailed] = useState(false);
+  const [imageSrc, setImageSrc] = useState(null);
   const shortcode = getShortcode(url);
-  const base = (axiosInstance.defaults.baseURL || "/api").replace(/\/$/, "");
-  const imageUrl = shortcode
-    ? `${base}/upload/instagram-post/${encodeURIComponent(shortcode)}?type=${
+  const imageRequestUrl = shortcode
+    ? `/upload/instagram-post/${encodeURIComponent(shortcode)}?type=${
         isReel ? "reel" : "post"
       }`
     : null;
 
   useEffect(() => {
+    let cancelled = false;
+    let objectUrl;
+    const controller = new AbortController();
     setImageFailed(false);
-  }, [imageUrl]);
+    setImageSrc(null);
+
+    if (imageRequestUrl) {
+      axiosInstance
+        .get(imageRequestUrl, {
+          responseType: "blob",
+          signal: controller.signal,
+          withCredentials: true,
+        })
+        .then(({ data }) => {
+          objectUrl = URL.createObjectURL(data);
+          if (cancelled) {
+            URL.revokeObjectURL(objectUrl);
+          } else {
+            setImageSrc(objectUrl);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setImageFailed(true);
+          }
+        });
+    } else {
+      setImageFailed(true);
+    }
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [imageRequestUrl]);
 
   return (
     <div
@@ -28,7 +62,7 @@ const InstagramBubble = ({ url, type }) => {
         maxWidth: "100%",
         aspectRatio: isReel
           ? "2 / 3"
-          : imageFailed || !imageUrl
+          : imageFailed || !imageRequestUrl
             ? "1 / 1"
             : undefined,
         overflow: "hidden",
@@ -36,13 +70,12 @@ const InstagramBubble = ({ url, type }) => {
         margin: "5px 0",
       }}
     >
-      {imageUrl && !imageFailed ? (
+      {imageSrc && !imageFailed ? (
         <img
-          src={imageUrl}
+          src={imageSrc}
           alt={isReel ? "Instagram reel preview" : "Instagram post preview"}
           loading="lazy"
           decoding="async"
-          crossOrigin="use-credentials"
           onError={() => setImageFailed(true)}
           style={{
             display: "block",
