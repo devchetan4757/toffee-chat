@@ -182,8 +182,9 @@ const MessageBubble = memo(function MessageBubble({
   onCelebrationReplay,
 }) {
   const media = detectInstagramMedia(message.text);
+  const isInstagramReel = media?.type === "reel";
   const mediaWidthClass =
-    media?.type === "post" || message.video
+    media || message.video
       ? "max-w-full"
       : "max-w-[85%] sm:max-w-[75%]";
   const effect = message.effect ?? message.effect_type ?? null;
@@ -311,7 +312,7 @@ const MessageBubble = memo(function MessageBubble({
   const celebrationActive = effect === "celebration";
   const giftActive = effect === "gift";
   const skinActive = isSkinEffect(effect);
-  const bubbleSurfaceClass = skinActive
+  const bubbleSurfaceClass = skinActive || isInstagramReel
     ? ""
     : isSelf
       ? "border border-base-300/70 bg-base-200 text-base-content shadow-sm"
@@ -355,6 +356,8 @@ const MessageBubble = memo(function MessageBubble({
 
       <div
         className={`chat-bubble relative ${mediaWidthClass} cursor-pointer message-bubble shadow-sm transition-shadow ${
+          isInstagramReel ? "instagram-message-bubble" : ""
+        } ${
           bubbleSurfaceClass
         } ${
           skinActive ? effectBubbleClass(effect) : ""
@@ -372,7 +375,7 @@ const MessageBubble = memo(function MessageBubble({
           transition: isDragging
             ? "none"
             : "transform 220ms cubic-bezier(0.34, 1.3, 0.64, 1)",
-          overflow: "visible",
+          overflow: isInstagramReel ? "hidden" : "visible",
         }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}

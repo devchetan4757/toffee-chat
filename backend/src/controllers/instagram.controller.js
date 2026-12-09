@@ -10,6 +10,7 @@ const IMAGE_CONTENT_TYPES = new Set([
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+const PREVIEW_UA = "facebookexternalhit/1.1";
 
 // Only ever proxy media from Instagram's own CDN (prevents SSRF).
 const ALLOWED_MEDIA_HOST = /(^|\.)(cdninstagram\.com|fbcdn\.net)$/i;
@@ -82,6 +83,42 @@ export const extractInstagramImageUrls = (html) => {
   );
 };
 
+export const getInstagramReelEmbedStatus = async (req, res) => {
+  const { shortcode } = req.params;
+
+  if (!SHORTCODE_RE.test(shortcode)) {
+    return res.status(400).json({ message: "Invalid Instagram reel ID" });
+  }
+
+  const embedUrl = `https://www.instagram.com/reel/${encodeURIComponent(shortcode)}/embed/`;
+
+  try {
+    const { data: html } = await axios.get(embedUrl, {
+      timeout: 10000,
+      maxRedirects: 3,
+      maxContentLength: 2 * 1024 * 1024,
+      responseType: "text",
+      headers: {
+        "User-Agent": PREVIEW_UA,
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.instagram.com/",
+      },
+    });
+
+    const htmlText = String(html);
+    const isUnavailable =
+      /link to this (?:photo or video|post) may be broken|post may have been removed|content isn't available/i.test(
+        htmlText
+      );
+    return res.json({ embeddable: !isUnavailable });
+  } catch (error) {
+    console.warn("Instagram reel embed check failed:", error.message);
+    return res
+      .status(502)
+      .json({ message: "Unable to check Instagram reel availability" });
+  }
+};
+
 const getImageUrlsFromInstagram = async (shortcode, type) => {
   const path = type === "reel" ? "reel" : "p";
   const postUrl = `https://www.instagram.com/${path}/${encodeURIComponent(shortcode)}/`;
@@ -90,28 +127,11 @@ const getImageUrlsFromInstagram = async (shortcode, type) => {
     maxRedirects: 3,
     responseType: "text",
     headers: {
-      "User-Agent": UA,
+      "User-Agent": PREVIEW_UA,
       "Accept-Language": "en-US,en;q=0.9",
       Referer: "https://www.instagram.com/",
     },
   };
-
-  const oEmbedUrl = new URL("https://www.instagram.com/api/v1/oembed/");
-  oEmbedUrl.searchParams.set("url", postUrl);
-  try {
-    const { data } = await axios.get(oEmbedUrl.toString(), {
-      ...requestOptions,
-      responseType: "json",
-      headers: {
-        ...requestOptions.headers,
-        Accept: "application/json,text/plain,*/*",
-      },
-    });
-    const imageUrls = extractInstagramImageUrls(JSON.stringify(data));
-    if (imageUrls.length) return imageUrls;
-  } catch (error) {
-    console.warn("Instagram oEmbed preview lookup failed:", error.message);
-  }
 
   let postPageError;
   try {

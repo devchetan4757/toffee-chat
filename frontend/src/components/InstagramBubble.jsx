@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { axiosInstance } from "../lib/axios";
+import ReelPlayer from "./ReelPlayer";
 
 const getShortcode = (url) =>
   url?.match(/instagram\.com\/(?:p|reel|reels)\/([\w-]+)/i)?.[1];
@@ -11,12 +12,12 @@ const InstagramBubble = ({ url, type }) => {
   const [imageSrc, setImageSrc] = useState(null);
   const shortcode = getShortcode(url);
   const imageRequestUrl = shortcode
-    ? `/upload/instagram-post/${encodeURIComponent(shortcode)}?type=${
-        isReel ? "reel" : "post"
-      }`
+    ? `/upload/instagram-post/${encodeURIComponent(shortcode)}?type=post`
     : null;
 
   useEffect(() => {
+    if (isReel) return;
+
     let cancelled = false;
     let objectUrl;
     const controller = new AbortController();
@@ -52,19 +53,20 @@ const InstagramBubble = ({ url, type }) => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [imageRequestUrl]);
+  }, [imageRequestUrl, isReel]);
+
+  if (isReel) {
+    return <ReelPlayer url={url} />;
+  }
 
   return (
     <div
       className="instagram-post-bubble bg-base-200"
       style={{
-        width: isReel ? "250px" : "min(540px, 85vw)",
+        width: "min(540px, 85vw)",
         maxWidth: "100%",
-        aspectRatio: isReel
-          ? "2 / 3"
-          : imageFailed || !imageRequestUrl
-            ? "1 / 1"
-            : undefined,
+        aspectRatio:
+          imageFailed || !imageRequestUrl ? "1 / 1" : undefined,
         overflow: "hidden",
         borderRadius: "12px",
         margin: "5px 0",
@@ -73,15 +75,15 @@ const InstagramBubble = ({ url, type }) => {
       {imageSrc && !imageFailed ? (
         <img
           src={imageSrc}
-          alt={isReel ? "Instagram reel preview" : "Instagram post preview"}
+          alt="Instagram post preview"
           loading="lazy"
           decoding="async"
           onError={() => setImageFailed(true)}
           style={{
             display: "block",
             width: "100%",
-            height: isReel ? "100%" : "auto",
-            objectFit: isReel ? "cover" : "contain",
+            height: "auto",
+            objectFit: "contain",
           }}
         />
       ) : (

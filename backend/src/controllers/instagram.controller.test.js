@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import axios from "axios";
 import { test } from "node:test";
-import { extractInstagramImageUrls } from "./instagram.controller.js";
+import {
+  extractInstagramImageUrls,
+  getInstagramPostImage,
+  getInstagramReelEmbedStatus,
+} from "./instagram.controller.js";
 
 test("prefers the post image over profile images in Instagram embed markup", () => {
   const postImage =
@@ -35,7 +40,7 @@ test("extracts the preview image from a canonical post page's Open Graph metadat
   ]);
 });
 
-test("extracts Instagram's oEmbed thumbnail URL", () => {
+test("extracts an Instagram CDN thumbnail URL from JSON metadata", () => {
   const thumbnailUrl =
     "https://instagram.fbom49-1.fna.fbcdn.net/photo.jpg?width=640";
 
@@ -43,4 +48,113 @@ test("extracts Instagram's oEmbed thumbnail URL", () => {
     extractInstagramImageUrls(JSON.stringify({ thumbnail_url: thumbnailUrl })),
     [thumbnailUrl]
   );
+});
+
+test("fetches previews from the public post page without relying on blocked oEmbed", async (t) => {
+  const imageUrl = "https://scontent.cdninstagram.com/post-image.jpg";
+  const imageBytes = Buffer.from("image");
+  const requestedUrls = [];
+
+  t.mock.method(axios, "get", async (url, options) => {
+    requestedUrls.push(url);
+    if (url === "https://www.instagram.com/p/shortcode/") {
+      assert.equal(options.headers["User-Agent"], "facebookexternalhit/1.1");
+      return {
+        data: `<meta property="og:image" content="${imageUrl}">`,
+      };
+    }
+
+    return {
+      data: imageBytes,
+      headers: { "content-type": "image/jpeg" },
+    };
+  });
+
+  let statusCode;
+  let responseBody;
+  const response = {
+    set() {
+      return this;
+    },
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    send(body) {
+      responseBody = body;
+      return this;
+    },
+  };
+
+  await getInstagramPostImage(
+    { params: { shortcode: "shortcode" }, query: { type: "post" } },
+    response
+  );
+
+  assert.deepEqual(requestedUrls, [
+    "https://www.instagram.com/p/shortcode/",
+    imageUrl,
+  ]);
+  assert.equal(statusCode, 200);
+  assert.deepEqual(responseBody, imageBytes);
+});
+
+test("marks an Instagram reel as unavailable when its embed says it is broken", async (t) => {
+  const requestedUrls = [];
+  t.mock.method(axios, "get", async (url, options) => {
+    assert.equal(options.headers["User-Agent"], "facebookexternalhit/1.1");
+    requestedUrls.push(url);
+    return {
+      data: "The link to this photo or video may be broken, or the post may have been removed.",
+    };
+  });
+
+  let responseBody;
+  const response = {
+    status(code) {
+      assert.equal(code, 200);
+      return this;
+    },
+    json(body) {
+      responseBody = body;
+      return this;
+    },
+  };
+
+  await getInstagramReelEmbedStatus(
+    { params: { shortcode: "shortcode" } },
+    response
+  );
+
+  assert.deepEqual(requestedUrls, [
+    "https://www.instagram.com/reel/shortcode/embed/",
+  ]);
+  assert.deepEqual(responseBody, { embeddable: false });
+});
+
+test("does not mistake Instagram's generic route metadata for a blocked embed", async (t) => {
+  t.mock.method(axios, "get", async (_url, options) => {
+    assert.equal(options.headers["User-Agent"], "facebookexternalhit/1.1");
+    return {
+      data: '{"page_type":"EMBEDS","pageID":"httpErrorPage"}',
+    };
+  });
+
+  let responseBody;
+  const response = {
+    status() {
+      return this;
+    },
+    json(body) {
+      responseBody = body;
+      return this;
+    },
+  };
+
+  await getInstagramReelEmbedStatus(
+    { params: { shortcode: "shortcode" } },
+    response
+  );
+
+  assert.deepEqual(responseBody, { embeddable: true });
 });

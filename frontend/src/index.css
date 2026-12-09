@@ -1681,6 +1681,19 @@
   min-width: 0;
 }
 
+.chat-bubble.message-bubble.instagram-message-bubble {
+  overflow: hidden !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.chat-bubble.message-bubble.instagram-message-bubble::before,
+.chat-bubble.message-bubble.instagram-message-bubble::after {
+  display: none !important;
+}
+
 /* ==========================================================================
    FIRE MESSAGE EFFECT — Instagram-style glowing flame bubble
    ========================================================================== */

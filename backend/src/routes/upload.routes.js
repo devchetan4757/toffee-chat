@@ -9,7 +9,10 @@ import {
   uploadVideo,
 } from "../controllers/upload.controller.js";
 import { uploadSticker, getStickers, deleteSticker, } from "../controllers/sticker.controller.js";
-import { getInstagramPostImage } from "../controllers/instagram.controller.js";
+import {
+  getInstagramPostImage,
+  getInstagramReelEmbedStatus,
+} from "../controllers/instagram.controller.js";
 
 const router = express.Router();
 
@@ -20,6 +23,7 @@ router.get("/video/b2/:key", getB2VideoRedirect);
 router.get("/video/b2-prime/:key", getB2VideoCachePrimeRedirect);
 router.get("/video/b2-origin/:key", getB2VideoOriginRedirect);
 router.post("/video", protect, uploadVideo);
+router.get("/instagram-reel/:shortcode/status", protect, getInstagramReelEmbedStatus);
 router.get("/instagram-post/:shortcode", protect, getInstagramPostImage);
 
 // stickers
