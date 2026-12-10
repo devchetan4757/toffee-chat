@@ -31,6 +31,7 @@ export const extractInstagramImageUrls = (html) => {
   const postImageUrls = [];
   const otherImageUrls = [];
   const candidates = [];
+  const uncroppedUrls = [];
 
   const addCandidate = (value, target) => {
     if (!value) return;
@@ -71,16 +72,36 @@ export const extractInstagramImageUrls = (html) => {
     )
       ? postImageUrls
       : otherImageUrls;
+    const srcset = getAttribute(tag, "srcset");
+    if (srcset) {
+      for (const entry of srcset.split(",")) {
+        const value = entry.trim().split(/\s+/)[0];
+        addCandidate(value, target);
+      }
+    }
     addCandidate(
       getAttribute(tag, "src") || getAttribute(tag, "data-src"),
       target
     );
   }
 
-  return [...new Set([...postImageUrls, ...candidates, ...otherImageUrls])].slice(
-    0,
-    4
-  );
+  for (const url of [...postImageUrls, ...candidates, ...otherImageUrls]) {
+    if (
+      /\bstp=dst(?:-|%2D)jpg(?:_|%5F)e35(?:_|%5F)(?!s\d+x\d+)/i.test(url) ||
+      /\bstp=dst-jpg_e35_tt6/i.test(url)
+    ) {
+      uncroppedUrls.push(url);
+    }
+  }
+
+  return [
+    ...new Set([
+      ...uncroppedUrls,
+      ...postImageUrls,
+      ...candidates,
+      ...otherImageUrls,
+    ]),
+  ].slice(0, 8);
 };
 
 export const getInstagramReelEmbedStatus = async (req, res) => {
@@ -137,7 +158,12 @@ const getImageUrlsFromInstagram = async (shortcode, type) => {
   try {
     const { data: html } = await axios.get(postUrl, requestOptions);
     const imageUrls = extractInstagramImageUrls(html);
-    if (imageUrls.length) return imageUrls;
+    if (imageUrls.length) {
+      const needsUncroppedEmbed =
+        imageUrls.length === 1 &&
+        /[?&]stp=c\d+\./i.test(imageUrls[0]);
+      if (!needsUncroppedEmbed) return imageUrls;
+    }
   } catch (error) {
     postPageError = error;
   }

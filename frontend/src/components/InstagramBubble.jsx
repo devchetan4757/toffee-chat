@@ -61,12 +61,10 @@ const InstagramBubble = ({ url, type }) => {
 
   return (
     <div
-      className="instagram-post-bubble bg-base-200"
+      className="instagram-post-bubble"
       style={{
-        width: "min(540px, 85vw)",
-        maxWidth: "100%",
-        aspectRatio:
-          imageFailed || !imageRequestUrl ? "1 / 1" : undefined,
+        width: "fit-content",
+        maxWidth: "min(540px, 85vw)",
         overflow: "hidden",
         borderRadius: "12px",
         margin: "5px 0",
@@ -81,8 +79,10 @@ const InstagramBubble = ({ url, type }) => {
           onError={() => setImageFailed(true)}
           style={{
             display: "block",
-            width: "100%",
+            width: "auto",
             height: "auto",
+            maxWidth: "100%",
+            maxHeight: "70vh",
             objectFit: "contain",
           }}
         />
@@ -90,7 +90,7 @@ const InstagramBubble = ({ url, type }) => {
         <div
           role="img"
           aria-label="Instagram image preview unavailable"
-          className="grid h-full min-h-40 w-full place-items-center text-base-content/40"
+          className="grid min-h-24 min-w-24 place-items-center text-base-content/40"
         >
           <ImageIcon size={28} aria-hidden="true" />
         </div>

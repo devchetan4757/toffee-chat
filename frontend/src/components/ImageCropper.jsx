@@ -137,20 +137,40 @@ const ImageCropper = ({
     canvas.width = OUTPUT_W;
     canvas.height = OUTPUT_H;
     const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
-    // Map on-screen frame pixels -> output canvas pixels (same ratio
-    // on both axes, since OUTPUT_W/H and FRAME_W/H share the aspect),
-    // then replay the exact same translate/scale the user sees on
-    // screen.
-    const displayToOutput = OUTPUT_W / FRAME_W;
+    // Calculate the source rectangle directly from the preview image's
+    // exact position. This keeps the exported pixels identical to what
+    // appears inside the crop frame instead of replaying CSS transforms
+    // through a canvas transform matrix.
+    const renderedWidth = naturalSize.w * totalScale;
+    const renderedHeight = naturalSize.h * totalScale;
+    const imageLeft = FRAME_W / 2 - renderedWidth / 2 + offset.x;
+    const imageTop = FRAME_H / 2 - renderedHeight / 2 + offset.y;
 
-    ctx.save();
-    ctx.translate(OUTPUT_W / 2, OUTPUT_H / 2);
-    ctx.scale(displayToOutput, displayToOutput);
-    ctx.translate(offset.x, offset.y);
-    ctx.scale(totalScale, totalScale);
-    ctx.drawImage(img, -naturalSize.w / 2, -naturalSize.h / 2);
-    ctx.restore();
+    const sourceX = Math.max(0, -imageLeft / totalScale);
+    const sourceY = Math.max(0, -imageTop / totalScale);
+    const sourceWidth = Math.min(
+      naturalSize.w - sourceX,
+      FRAME_W / totalScale
+    );
+    const sourceHeight = Math.min(
+      naturalSize.h - sourceY,
+      FRAME_H / totalScale
+    );
+
+    ctx.drawImage(
+      img,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      OUTPUT_W,
+      OUTPUT_H
+    );
 
     try {
       const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
@@ -185,10 +205,12 @@ const ImageCropper = ({
           draggable={false}
           className="absolute top-1/2 left-1/2 max-w-none pointer-events-none"
           style={{
-            width: naturalSize.w || undefined,
-            height: naturalSize.h || undefined,
+            width: naturalSize.w ? naturalSize.w * totalScale : undefined,
+            height: naturalSize.h ? naturalSize.h * totalScale : undefined,
             opacity: ready ? 1 : 0,
-            transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${totalScale})`,
+            transform: `translate(-50%, -50%)`,
+            left: `calc(50% + ${offset.x}px)`,
+            top: `calc(50% + ${offset.y}px)`,
             transformOrigin: "center center",
           }}
         />

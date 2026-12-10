@@ -50,6 +50,22 @@ test("extracts an Instagram CDN thumbnail URL from JSON metadata", () => {
   );
 });
 
+test("prefers an uncropped Instagram embed image over its square thumbnail", () => {
+  const uncropped =
+    "https://instagram.fbom49-1.fna.fbcdn.net/photo.jpg?stp=dst-jpg_e35_tt6";
+  const cropped =
+    "https://scontent.cdninstagram.com/photo.jpg?stp=c193.0.582.581a_dst-jpg_e35_s640x640_tt6";
+  const html = `
+    <meta property="og:image" content="${cropped}">
+    <img src="${cropped}">
+    <img src="${uncropped}">
+  `;
+
+  const urls = extractInstagramImageUrls(html);
+  assert.equal(urls[0], uncropped);
+  assert.ok(urls.includes(cropped));
+});
+
 test("fetches previews from the public post page without relying on blocked oEmbed", async (t) => {
   const imageUrl = "https://scontent.cdninstagram.com/post-image.jpg";
   const imageBytes = Buffer.from("image");
